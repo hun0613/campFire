@@ -257,7 +257,7 @@ const statsState = { range: '7d', loaded: false, timer: null };
 const EVENT_LABEL = {
   game_join: '🏕️ 입장', wood_chop: '🪓 장작 패기', wood_store: '📦 장작 창고', fire_light: '🔥 불 붙이기', fire_sit: '🪵 모닥불 앉기', fire_stand: '🚶 일어나기',
   powder_use: '✨ 마법 가루', guestbook_write: '📖 방명록', music_play: '🎶 노래 틀기', view_toggle: '👁️ 시점 전환', stargaze: '🌌 하늘 보기', board_open: '📌 게시판 열기', quest_done: '💜 루미의 부탁', share: '💌 친구 초대',
-  shop_open: '✨ 루미 공방 열기', powder_buy: '🪙 가루 사기', coin_share_bonus: '🪙 공유 보너스', tent_enter: '🏕️ 텐트 들어가기', tent_sit: '🛋️ 텐트 소파', block: '🚫 차단', fire_feed: '🪵 장작 더 넣기', emote: '😊 감정 표현', trail_enter: '🌲 숲길 들어가기', trail_spot: '⭐ 숲길 쉼터', npc_talk: '🏡 주민과 이야기', gfx_set: '🖥️ 화질 고르기', gfx_auto: '🖥️ 자동 화질 낮춤', balloon_board: '🎈 열기구 타기', balloon_arrive: '🎈 열기구 도착', arena_timetable: '🎤 타임테이블 팻말', arena_booth: '🎤 무대 신청 부스', arena_apply: '🎤 무대 신청', festival_buy: '✦ 페스티벌 가루', jump: '🦘 점프',
+  shop_open: '✨ 루미 공방 열기', powder_buy: '🪙 가루 사기', coin_share_bonus: '🪙 공유 보너스', tent_enter: '🏕️ 텐트 들어가기', tent_sit: '🛋️ 텐트 소파', block: '🚫 차단', fire_feed: '🪵 장작 더 넣기', emote: '😊 감정 표현', trail_enter: '🌲 숲길 들어가기', trail_spot: '⭐ 숲길 쉼터', npc_talk: '🏡 주민과 이야기', gfx_set: '🖥️ 화질 고르기', gfx_auto: '🖥️ 자동 화질 낮춤', balloon_board: '🎈 열기구 타기', balloon_arrive: '🎈 열기구 도착', arena_timetable: '🎤 타임테이블 팻말', arena_booth: '🎤 무대 신청 부스', arena_apply: '🎤 무대 신청', festival_buy: '✦ 페스티벌 가루', jump: '🦘 점프', coin_exchange: '💱 장작 환전', food_buy: '🍢 음식 사기', food_eat: '😋 음식 다 먹기', exchange_open: '💱 환전 창 열기', festival_show: '✦ 페스티벌 쇼',
 };
 const DEVICE_LABEL = { mobile: '📱 모바일', desktop: '💻 PC', tablet: '📟 태블릿' };
 const NVR_LABEL = { new: '🌱 처음 온 사람', returning: '🔁 다시 온 사람' };
@@ -499,9 +499,18 @@ function arenaSection(r) {
       <span class="bar-val">${num(v.users)}명</span></li>`).join('')}</ol>`;
   const from = (x.balloonFrom || []).map((f) => ({ label: FROM[f.name] || f.name, value: f.count, users: f.users }));
   const tt = ev('arena_timetable'), fest = ev('festival_buy'), jump = ev('jump');
+  // 🍢 메뉴별 · ✦ 쇼별 (v1.26 맞춤 측정기준 menu · show)
+  const MENU = { tteok: '🍢 떡볶이', skewer: '🍗 닭꼬치', bungeo: '붕어빵', goguma: '🍠 군고구마', cotton: '🍭 솜사탕', lemonade: '🍋 레몬에이드', coffee: '☕ 코코아', hotdog: '🌭 핫도그', potato: '🍟 회오리 감자', pizza: '🍕 피자' };
+  const SHOWN = { fire: '🔥 파이어 쇼', fireworks: '🎆 불꽃놀이', confetti: '🎊 콘페티', light: '🌈 빛의 쇼' };
+  const wait = (err) => `<p class="hint">${err ? '⏳ GA4 맞춤 측정기준이 막 등록돼 하루쯤 지나면 보여요' : '⏳ 데이터가 쌓이는 중이에요 (v1.26 이후부터)'}</p>`;
+  const menus = (x.menus || []).filter((m) => MENU[m.name]).map((m) => ({ label: MENU[m.name], value: m.count, users: m.users })).sort((a, b) => b.value - a.value);
+  const foodBody = menus.length ? barList(menus, { valueFmt: (n) => `${num(n)}개`, sub: (v) => `${num(v.users)}명` }) : wait(x.foodError);
+  const shows = (x.shows || []).filter((m) => SHOWN[m.name]).map((m) => ({ label: SHOWN[m.name], value: m.count, users: m.users })).sort((a, b) => b.value - a.value);
+  const showBody = shows.length ? barList(shows, { valueFmt: (n) => `${num(n)}번`, sub: (v) => `${num(v.users)}명` }) : wait(x.foodError);
   return `<div class="card">
       <h2>🎤 불멍 아레나 <small>${RANGE_LABEL[r.range]}</small>${help('아레나가 실제로 쓰이는지 보는 칸이에요. 왼쪽은 열기구를 타고 아레나에 가서 무대 신청까지 몇 명이 가는지(막대가 갑자기 짧아지는 곳에서 멈춰요), 오른쪽은 캠핑장 · 아레나 · 하늘길에서 머문 시간이에요 (1분마다 남기는 기록이라 분 단위).')}</h2>
       <p class="peak">🎈 열기구 <b>${num(ev('balloon_board').count)}번</b> · 📋 광장 팻말에서 타임테이블 ${num(tt.count)}번 · ✦ 페스티벌 가루 ${num(fest.count)}번 · 🦘 점프 ${num(jump.count)}번</p>
+      <p class="peak">💱 환전 창 ${num(ev('exchange_open').count)}번 → 환전 <b>${num(ev('coin_exchange').count)}번</b> (${num(ev('coin_exchange').users)}명) · 🍢 음식 사기 <b>${num(ev('food_buy').count)}번</b> (${num(ev('food_buy').users)}명) · 😋 다 먹기 ${num(ev('food_eat').count)}번 · ✦ 쇼 ${num(ev('festival_show').count)}번</p>
       <div class="hours-2">
         <div><p class="hint" style="margin:0">아레나까지 가는 길 (사람 수)</p>${funnel}</div>
         <div>
@@ -510,6 +519,10 @@ function arenaSection(r) {
           <p class="hint" style="margin:14px 0 0">열기구를 어디서 탔나요</p>
           ${from.length ? barList(from, { valueFmt: (n) => `${num(n)}번`, sub: (v) => `${num(v.users)}명` }) : '<p class="hint">⏳ 데이터가 쌓이는 중이에요</p>'}
         </div>
+      </div>
+      <div class="hours-2" style="margin-top:14px">
+        <div><p class="hint" style="margin:0">🍢 메뉴별 판매${help('푸드코트에서 산 횟수예요 (사람 수는 아래 작은 글씨). 많이 팔리는 메뉴 · 안 팔리는 메뉴를 보고 가격이나 자리를 바꿔 볼 수 있어요.')}</p>${foodBody}</div>
+        <div><p class="hint" style="margin:0">✦ 페스티벌 쇼별${help('페스티벌 가루를 뿌려 터진 쇼 종류예요 (서버가 무작위로 고른다). 콤보는 30초 안에 이어 뿌린 경우예요.')}</p>${showBody}</div>
       </div>
     </div>`;
 }

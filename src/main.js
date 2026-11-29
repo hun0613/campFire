@@ -35,9 +35,12 @@ import { createArenaFans } from './arenaFans.js';
 import { createArenaBand } from './arenaBand.js';
 import { marquee, marqueeAll } from './marquee.js';
 import { ArenaRadio, distanceLevel, showLevel } from './arenaRadio.js';
+import { create as createExchangeBooth } from './elements/molecules/exchange-booth.js';
+import { FOOD_ICON, FOOD_LINES, FOOD_DONE } from './foodIcons.js';
+import { makeFood } from './foodModels.js';
 import {
   CFG, PITS, STUMPS, NPC, KEEPER, BOUNDS, RANGE, LOOKS, GUESTBOOK, BOARD, QUESTS, LEGEND_POWDERS, TENTS, FIRES, tentAt, tentLocal, EGG, kstDay, EMOTES, FENCE, GATES, SPOTS, LOUNGE_SEATS, SUNSET, ZONES, zonePath,
-  ARENA, ARENA_PITS, BALLOON, TT_SIGN, inArena,
+  ARENA, ARENA_PITS, BALLOON, TT_SIGN, inArena, STAGE_WALK, arenaFloor, clampArena, FOODS, FOOD_SHOPS, EXCHANGE,
 } from '../shared/config.js';
 
 const $ = (id) => document.getElementById(id);
@@ -99,15 +102,48 @@ arenaKeeper.root.position.set(ARENA.keeper.x, 0, ARENA.keeper.z);
 arenaKeeper.root.rotation.y = ARENA.keeper.ry;
 arenaKeeper.root.userData.ds = 'npc-kong';
 arena.root.add(arenaKeeper.root);
+// 💱 환전소 (v1.25): 캠핑장 동동이 (광장 승강장 옆) · 아레나 도토리 (승강장 앞). 장작 5개 → 🪙1
+const exchange = {};
+for (const [zone, E, look] of [
+  ['camp', EXCHANGE.camp, { skin: '#f6c9a0', hair: '#e8e0cc', shirt: '#8a5a2b', pants: '#3d4a6b', hat: 'beanie' }],     // 동동이: 흰머리 · 갈색 조끼 (동전 할아버지)
+  ['arena', EXCHANGE.arena, { skin: '#ffe0c7', hair: '#8a4f2a', shirt: '#c9772f', pants: '#5a4330', hat: 'cap' }],     // 도토리: 도토리색 모자 · 주황 옷
+]) {
+  const booth = createExchangeBooth();
+  booth.group.position.set(E.x, 0, E.z); booth.group.rotation.y = E.ry;
+  (zone === 'arena' ? arena.root : scene).add(booth.group);
+  const c = Math.cos(E.ry), sn = Math.sin(E.ry);
+  booth.worldColliders = booth.colliders.map((o) => ({ x: E.x + o.x * c + o.z * sn, z: E.z - o.x * sn + o.z * c, r: o.r }));
+  const ch = new Character(look, { name: `💱 ${E.name} · 환전소`, kind: 'npc' });
+  ch.root.position.set(E.x - sn * 0.8, 0, E.z - c * 0.8); ch.root.rotation.y = E.ry; // 매대 뒤에 서서 손님 쪽을 본다
+  ch.root.userData.ds = `npc-exchange-${zone}`;
+  (zone === 'arena' ? arena.root : scene).add(ch.root);
+  ch.markEl.textContent = '💱';
+  exchange[zone] = { E, booth, ch, zone };
+}
+/** 🍢 푸드코트 손님 (v1.24): 가게마다 1~3명 줄 서고, 긴 테이블 옆에 몇 명씩 서서 먹는다 (자리는 늘 같게) */
+function foodGuests(food) {
+  const out = [];
+  food.queues.forEach((q, i) => {
+    const n = 1 + ((i * 7) % 3), dx = Math.sin(q.ry), dz = Math.cos(q.ry); // q.ry: 가게를 보는 방향
+    for (let k = 0; k < n; k++) out.push({ x: q.x - dx * k * 0.95 + (k % 2 ? 0.25 : -0.1) * dz, z: q.z - dz * k * 0.95 - (k % 2 ? 0.25 : -0.1) * dx, ry: q.ry });
+  });
+  food.tables.forEach((t, i) => {
+    if (i % 2) return;
+    const g = t, s = i % 4 ? 1 : -1;
+    out.push({ x: g.x + 0.6 * s, z: g.z + 1.25, ry: Math.PI }, { x: g.x - 0.5 * s, z: g.z - 1.25, ry: 0 });
+  });
+  return out;
+}
 // 🎤 아레나 사람들 (판매원 · 팬 · 안내원 · 음향 감독 · 사진가 · 아이)
 const crowd = createArenaCrowd(arena.root);
 // 🙌 관객 무리 (인스턴스 약 100명) · 🎸 무대 밴드 5인조
 const fans = createArenaFans(arena.root, [
   ...crowd.list.map((n) => ({ x: n.x, z: n.z, r: 1.6 })), { x: -9.5 + 0.7, z: 342.1, r: 1.6 }, // 이름 있는 사람들 · 음향 콘솔
   { ...ARENA.booth, r: 4 }, { ...ARENA.apply, r: 4 }, { ...ARENA.keeper, r: 4 }, { ...ARENA.dock, r: 7 },
-]);
+], foodGuests(arena.food), { lowSpec });
 const band = createArenaBand(arena.root);
 let pyroKey = -1;
+let fanDt = 0, fanTick = false;
 const isArenaPit = (p) => p.def.kind === 'arena';
 for (const p of pitList) if (isArenaPit(p)) arena.extraVisible.push(p.group);
 /** 지금 있는 곳(캠핑장 · 아레나)의 모닥불만 */
@@ -116,7 +152,7 @@ const glowFx = new Particles(scene, shared, { max: 5000, additive: true });
 const softFx = new Particles(scene, shared, { max: 1500, additive: false });
 const effects = new Effects(glowFx, softFx, scene);
 const sound = new Sound();
-const radio = new ArenaRadio(sound); // 📻 아레나 대기 음악 (공연이 없을 때)
+const radio = new ArenaRadio(sound, { lite: isTouch }); // 📻 아레나 대기 음악 (공연이 없을 때)
 const radioDir = new THREE.Vector3();
 // 휴대폰은 손으로 누른 순간에만 소리를 틀 수 있다 → 누를 때마다(잠금이 풀릴 때까지) 한 번 틀었다 멈춰 둔다
 for (const t of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(t, () => { if (sound.ctx) radio.prime(); }, { passive: true });
@@ -136,6 +172,7 @@ const colliders = [
   ...PITS.map((p) => ({ x: p.x, z: p.z, r: 0.95 })),
   ...ARENA_PITS.map((p) => ({ x: p.x, z: p.z, r: 0.95 })),
   ...arena.colliders,
+  ...exchange.camp.booth.worldColliders, ...exchange.arena.booth.worldColliders,
   ...crowd.colliders,
   ...fans.colliders,
   ...[...monitors.values()].map((m) => ({ x: m.pos.x, z: m.pos.z, r: 0.55 })),
@@ -209,6 +246,7 @@ function applyTheme(id, { announce = true } = {}) {
   residents.setOutfit(th.outfit);
   // 🎤 아레나도 같은 테마로 (땅 · 나무 위 눈 · 전구 · 크리스마스 트리 · 관객 우산/모자 · 밴드 옷 · 하늘길)
   arena.setTheme(th, world.xmasTree); fans.setTheme(th); band.setTheme(th);
+  radio.setPlaylist(th.id === 'christmas' ? 'christmas' : 'base'); // 📻 아레나 대기 음악도 테마에 맞게 (v1.26)
   document.body.dataset.theme = th.id;
   if (announce && changed && th.toast && me) UI.toast(th.toast, 5200);
 }
@@ -245,6 +283,7 @@ const state = {
   zone: 'camp', // 'camp' | 'arena' (열기구로 오간다)
   ride: null,   // 열기구 바구니 자리 (타고 있을 때)
   festUntil: 0, // ✦ 페스티벌 가루 연출 중 (무대 조명이 더 세게)
+  food: null, // 🍢 손에 든 음식 { id, left } (v1.25)
 };
 state.theme = 'clear';
 let me = null; // { char, x, z, ry }
@@ -669,8 +708,58 @@ net.on('festBought', (m) => {
   sound.gift();
   track('festival_buy');
 });
-net.on('festFail', (m) => UI.toast(m.reason === 'wood' ? `장작이 ${CFG.FESTIVAL_PRICE}개 필요해요 🪵 (캠핑장에서 패 오거나 창고에서 찾아와요)` : '가방이 가득 찼어요'));
+net.on('festFail', (m) => UI.toast(m.reason === 'coins' ? `🪙 코인이 ${CFG.FESTIVAL_PRICE}개 필요해요 · 💱 도토리에게 장작 ${CFG.EXCHANGE_WOOD}개를 코인 🪙1개로 바꿔요` : '가방이 가득 찼어요'));
 net.on('carry', (m) => remotes.get(m.id)?.ch.setCarry(m.n));
+/** ✦ 페스티벌 쇼 (v1.25): 서버가 고른 쇼(모두 같은 쇼) + 관객 환호 · 밴드 반응 · 함성. 30초 안에 이어 뿌리면 콤보 — 2번째부터 불꽃 피날레가 더해진다 */
+function festivalShow(show, combo) {
+  const front = new THREE.Vector3(ARENA.stage.x, 0, ARENA.stage.z + 5.6), mid = new THREE.Vector3(ARENA.stage.x, 0, ARENA.stage.z);
+  if (show === 0) { effects.play('festfire', front, '#ffb347'); pitList.filter(isArenaPit).forEach((p, i) => setTimeout(() => effects.play('flare', p.pos, '#ff9a3c'), 300 + i * 160)); }
+  else if (show === 1) effects.play('festsky', mid, '#ffcf8a');
+  else if (show === 2) { effects.play('stageopen', front, '#ffcf8a'); effects.play('festrain', new THREE.Vector3(0, 0, 326), '#ffffff'); }
+  else { arena.rainbowUntil = performance.now() + 12000; arena.bulbWave = performance.now() + 12000; arena.laserUntil = performance.now() + 14000; } // 🌈 빛의 쇼: 무지개 조명 + 하늘 레이저 쇼 (v1.26)
+  if (combo > 1) { effects.play('festsky', mid, '#ffcf8a'); arena.laserUntil = Math.max(arena.laserUntil || 0, performance.now() + 12000); } // 🔥 콤보: 하늘 불꽃 + 레이저가 더해진다
+  fans.hype(combo > 1 ? 9 : 6);
+  band.cheer();
+  if (state.zone === 'arena') sound.cheer(combo > 1 ? 1 : 0.8);
+}
+// 🍢 음식 (v1.25): 사기 · 한 입 · 다 먹기 (모두에게 보인다)
+net.on('food', (m) => {
+  const F = FOODS[m.food?.id || m.bite];
+  if (m.id === state.myId) {
+    state.food = m.food || null;
+    me?.char.setFood(m.food?.id, m.food?.left || 0, F?.bites || 1);
+    if (m.buy && F) {
+      UI.toast(`${F.e} ${F.name}를 샀어요! ${isTouch ? '먹기 버튼' : 'F'}로 한 입씩 (${F.bites}입) 😋`, 3600);
+      if (me) floatText(`-${F.price} 🪙`, me.char.root.position.clone().setY(me.char.root.position.y + 2.55));
+      sound.gift(); track('food_buy', { menu: m.food.id, price: F.price });
+    }
+    if (m.done && F) {
+      if (me) floatText('😋', me.char.root.position.clone().setY(me.char.root.position.y + 2.4));
+      me?.char.emote('yum', '😋');
+      UI.toast(`${FOOD_DONE[m.bite] || `${F.name} 다 먹었어요!`} 😋`, 3000);
+      track('food_eat', { menu: m.bite });
+    }
+    updateEatBtn(true);
+    return;
+  }
+  const r = remotes.get(m.id);
+  if (!r) return;
+  r.ch.setFood(m.food?.id, m.food?.left || 0, F?.bites || 1);
+  if (m.bite) r.ch.eat();
+  if (m.done) r.ch.emote('yum', '😋');
+});
+net.on('foodFail', (m) => UI.toast(m.reason === 'holding' ? `먼저 들고 있는 걸 다 먹어요 🍢 (${isTouch ? '먹기 버튼' : 'F'})` : `🪙 코인이 ${m.price}개 필요해요 · 💱 환전소에서 장작 ${CFG.EXCHANGE_WOOD}개를 코인 🪙1개로 바꿔요`, 3200));
+// 💱 환전 (v1.25)
+net.on('exchanged', (m) => {
+  const X = exchange[state.zone];
+  if (m.n > 0) {
+    UI.toast(`💱 장작 ${m.wood}개를 코인 🪙${m.n}개로 바꿨어요!`, 3000);
+    if (me) floatText(`+${m.n} 🪙`, me.char.root.position.clone().setY(me.char.root.position.y + 2.55));
+    X?.booth.weigh(); X?.ch.play('hop'); X?.ch.say(['고마워! 장작 냄새 좋다 🪵', '딱 맞게 쳐 줬어 🪙', '또 패 오렴, 언제든 바꿔 줄게!'][(Math.random() * 3) | 0]);
+    sound.gift(); track('coin_exchange', { n: m.n });
+    if (exIsOpen()) { $('exSay').textContent = `장작 ${m.wood}개 받았어! 코인 🪙${m.n}개 여기 있어 🪙`; exSet(Math.min(exNum(), exMaxWood())); }
+  } else UI.toast(m.reason === 'full' ? `코인은 ${CFG.MAX_COINS}개까지 가질 수 있어요 🪙` : `장작 ${CFG.EXCHANGE_WOOD}개부터 코인 🪙1개로 바꿔 줘요 🪵`, 2800);
+});
 net.on('leave', (m) => {
   const r = remotes.get(m.id);
   if (r) { r.ch.dispose(); remotes.delete(m.id); }
@@ -700,9 +789,11 @@ net.on('inv', (m) => {
   world.egg.visible = state.inv.eggDay !== kstDay(); // 오늘 이미 주웠으면 내 화면에서는 숨긴다
   if (storeIsOpen()) renderStore(prev);
   if (shopIsOpen()) renderShop();
+  if (exIsOpen()) renderExchange(prev);
   setCoins(state.inv.coins, prev.coins);
   if (m.gained && me && state.lastStumpIdx != null) splitLog(state.lastStumpIdx, me.char);
   me?.char.setCarry(m.wood);
+  if (m.food !== undefined && (m.food?.id !== state.food?.id || m.food?.left !== state.food?.left)) { state.food = m.food; me?.char.setFood(m.food?.id, m.food?.left || 0, FOODS[m.food?.id]?.bites || 1); updateEatBtn(true); }
   refreshInventory();
   if (m.gained && me) {
     track('wood_chop', { wood: m.wood });
@@ -713,6 +804,66 @@ net.on('inv', (m) => {
   }
   if (prev.powders.length < m.powders.length) sound.gift();
 });
+
+// ---------------------------------------------------------------- 💱 환전소 패널 (v1.25)
+// 말을 걸면 왼쪽에 열린다. 바꿀 장작 수를 직접 넣고 「환전하기」를 눌러야 바뀐다 (E 한 번에 다 바뀌던 오입력 방지)
+const exIsOpen = () => !$('exPanel').classList.contains('hidden');
+const exNum = () => Math.max(0, Math.floor(Number($('exInput').value) || 0));
+/** 지금 바꿀 수 있는 가장 많은 장작 (5개 단위 · 코인 최대 보유량까지) */
+const exMaxWood = () => Math.max(0, Math.min(Math.floor(state.inv.wood / CFG.EXCHANGE_WOOD), CFG.MAX_COINS - state.inv.coins)) * CFG.EXCHANGE_WOOD;
+function exSet(v) { $('exInput').value = Math.max(0, v | 0); renderExchange(); }
+function renderExchange(prev) {
+  const inv = state.inv, W = CFG.EXCHANGE_WOOD;
+  const wEl = $('exWood'), cEl = $('exCoins');
+  wEl.textContent = inv.wood; cEl.textContent = inv.coins;
+  if (prev) for (const [el, a, b] of [[wEl, prev.wood, inv.wood], [cEl, prev.coins, inv.coins]]) {
+    if (a !== b) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
+  }
+  const v = exNum(), max = exMaxWood(), coins = Math.floor(v / W), use = coins * W;
+  let msg, ok = false;
+  if (inv.coins >= CFG.MAX_COINS) msg = `<span class="warn">코인은 ${CFG.MAX_COINS}개까지 가질 수 있어요</span>`;
+  else if (inv.wood < W) msg = `<span class="warn">장작이 ${W}개부터 바꿀 수 있어요 · 장작을 패 오거나 창고에서 꺼내 와요</span>`;
+  else if (v > inv.wood) msg = `<span class="warn">가진 장작(${inv.wood}개)보다 많아요</span>`;
+  else if (use > max) msg = `<span class="warn">코인은 ${CFG.MAX_COINS}개까지라 장작 ${max}개까지만 바꿀 수 있어요</span>`;
+  else if (coins < 1) msg = `<span class="warn">장작 ${W}개부터 코인 🪙1개로 바꿔요</span>`;
+  else {
+    ok = true;
+    msg = `장작 <b>${use}개</b> → 코인 <b>🪙${coins}개</b>${v !== use ? ` <small>(${W}개 단위라 ${v - use}개는 남겨요)</small>` : ''}<br><small>바꾸면 장작 ${inv.wood - use}개 · 코인 ${inv.coins + coins}개</small>`;
+  }
+  $('exPreview').innerHTML = msg;
+  $('exGo').disabled = !ok;
+}
+function openExchange() {
+  track('exchange_open', { wood: state.inv.wood }); // 📊 환전 창 열기 → 환전까지 (v1.26)
+  const E = EXCHANGE[state.zone], X = exchange[state.zone];
+  if (!E) return;
+  faceTo(E.x, E.z);
+  X?.ch.play('wave');
+  $('exTitle').textContent = `💱 ${E.name}의 환전소`;
+  $('exSay').textContent = state.inv.wood >= CFG.EXCHANGE_WOOD ? '몇 개 바꿀래? 숫자를 넣고 「환전하기」를 눌러 줘 🪵' : '장작이 모자라네. 장작을 패 오면 코인으로 바꿔 줄게 🪓';
+  $('exInput').value = Math.min(CFG.EXCHANGE_WOOD, exMaxWood());
+  renderExchange();
+  $('exPanel').classList.remove('hidden');
+  if (!isTouch) setTimeout(() => { $('exInput').focus(); $('exInput').select(); }, 0); // 모바일은 키보드가 바로 올라오지 않게
+}
+function closeExchange() { $('exPanel').classList.add('hidden'); if (document.activeElement === $('exInput')) $('exInput').blur(); }
+function doExchange() {
+  const coins = Math.floor(exNum() / CFG.EXCHANGE_WOOD), use = coins * CFG.EXCHANGE_WOOD;
+  if (coins < 1 || use > exMaxWood()) { renderExchange(); return; }
+  net.send({ t: 'exchange', wood: use });
+  $('exGo').disabled = true; // 답이 오면 다시 그린다 (두 번 눌림 방지)
+}
+$('exInput').addEventListener('input', () => renderExchange());
+$('exInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); doExchange(); }
+  else if (e.key === 'Escape') { e.preventDefault(); closeExchange(); }
+  else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); exSet(exNum() + (e.key === 'ArrowUp' ? 1 : -1) * CFG.EXCHANGE_WOOD); }
+  e.stopPropagation();
+});
+for (const b of $('exPanel').querySelectorAll('.ex-step')) b.onclick = () => exSet(Math.floor(exNum() / CFG.EXCHANGE_WOOD) * CFG.EXCHANGE_WOOD + Number(b.dataset.d));
+$('exMax').onclick = () => exSet(exMaxWood());
+$('exGo').onclick = doExchange;
+$('exClose').onclick = closeExchange;
 
 // ---------------------------------------------------------------- 장작 창고 (창고지기 보리)
 const STORE_SAY = {
@@ -840,7 +991,7 @@ net.on('npc', (m) => {
     pages.push(`자, 마법 가루 ${m.basic.length}개 채워 줬어.\n${chips(m.basic)}`);
     if (!m.finished) npc.play('wave');
   }
-  if (m.first) pages.push(`그리고 <b>🪙 코인</b>이 있으면 공방에서 <b>✦ 특별한 가루</b>도 살 수 있어.\n코인은 매일 밤 12시에 ${CFG.DAILY_COINS}개로 채워져!`);
+  if (m.first) pages.push(`그리고 <b>🪙 코인</b>이 있으면 공방에서 <b>✦ 특별한 가루</b>도 살 수 있어.\n코인은 매일 밤 12시에 ${CFG.DAILY_COINS}개까지 채워지고,\n장작을 광장 승강장 옆 <b>💱 동동이</b>에게 가져가면 장작 ${CFG.EXCHANGE_WOOD}개를 코인 🪙1개로 바꿔 줘!`);
   if (!m.rewardBlocked) {
     const lap = q.lap ? ` <small>(${q.lap + 1}바퀴째)</small>` : '';
     if (m.first || m.finished) {
@@ -911,7 +1062,7 @@ net.on('bought', (m) => {
 });
 net.on('buyFail', (m) => {
   $('shopSay').textContent = m.reason === 'coins'
-    ? `코인이 모자라… 밤 12시가 지나면 ${CFG.DAILY_COINS}개로 채워져.${shareBonusLeft() ? ` 💌 친구에게 알려 주면 오늘 ${CFG.SHARE_BONUS}개를 더 줄게!` : ''}`
+    ? `코인이 모자라… 장작을 광장 승강장 옆 💱 동동이에게 가져가 봐 (장작 ${CFG.EXCHANGE_WOOD}개 → 코인 🪙1개).${shareBonusLeft() ? ` 💌 친구에게 알려 주면 오늘 ${CFG.SHARE_BONUS}개를 더 줄게!` : ''}`
     : '가방이 가루로 꽉 찼어! 모닥불에 좀 뿌리고 오렴 🔥';
   if (shopIsOpen()) renderShop();
 });
@@ -923,7 +1074,7 @@ net.on('coinBonus', (m) => {
     track('coin_share_bonus', { n: m.n });
   } else UI.toast('오늘 공유 보너스는 이미 받았어요 · 밤 12시가 지나면 또 받을 수 있어요 💌', 3500);
 });
-net.on('coinReset', (m) => { UI.toast(`🌙 밤 12시가 지났어요! 코인이 ${m.n}개로 채워졌어요 🪙`, 5000); sound.gift(); });
+net.on('coinReset', (m) => { UI.toast(`🌙 밤 12시가 지났어요! 오늘 용돈 🪙 — 지금 ${m.n}개예요`, 5000); sound.gift(); });
 
 // 코인 안내 (v1.15 새 소식, 한 번만)
 function closeCoinIntro() {
@@ -1061,8 +1212,12 @@ net.on('fx', (m) => {
       effects.play('festival', pit.pos, m.powder.color); // 뿌린 객석 모닥불에서 (무대 빛줄기도 함께 세진다)
       state.festUntil = performance.now() + 16000;
       sound.powder(1);
+      festivalShow(m.show ?? 0, m.combo || 1);
     }, thrower ? 750 : 0);
-    UI.toast(m.by === state.myId ? `${m.powder.name}를 뿌렸어요! 무대를 보세요 🎆` : `🎆 ${m.name}님이 ${m.powder.name}를 뿌렸어요!`, 3600);
+    const SHOW = ['🔥 파이어 쇼', '🎆 불꽃놀이 피날레', '🎊 콘페티 파티', '🌈 빛의 쇼'][m.show ?? 0];
+    if (m.by === state.myId) track('festival_show', { show: ['fire', 'fireworks', 'confetti', 'light'][m.show ?? 0], combo: m.combo || 1 }); // 📊 내가 터뜨린 쇼 (v1.26)
+    const combo = (m.combo || 1) > 1 ? ` · 🔥 ×${m.combo} 콤보!` : '';
+    UI.toast(m.by === state.myId ? `${m.powder.name}를 뿌렸어요! ${SHOW}${combo}` : `${SHOW} — ${m.name}님이 ${m.powder.name}를 뿌렸어요!${combo}`, 4200);
     return;
   }
   const thrower = m.by === state.myId ? me?.char : remotes.get(m.by)?.ch;
@@ -1116,6 +1271,7 @@ function addRemote(p) {
   scene.add(ch.root);
   remotes.set(p.id, { ch, tx: p.x, tz: p.z, try: p.ry, anim: p.anim, name: p.name, tag: p.tag, ride: p.ride ?? null });
   ch.setCarry(p.carry || 0);
+  if (p.food) ch.setFood(p.food.id, p.food.left, FOODS[p.food.id]?.bites || 1);
 }
 function updateOnline() { UI.setOnline(remotes.size + (me ? 1 : 0)); }
 
@@ -1731,6 +1887,14 @@ function findInteraction() {
     const dock = BALLOON[state.zone], b = arena.b;
     const dd = Math.hypot(me.x - dock.x, me.z - dock.z);
     if (dd < BALLOON.range) { best = b.at === state.zone ? { type: 'balloon' } : { type: 'balloonWait' }; bestD = dd; }
+    { // 💱 환전소 (캠핑장 동동이 · 아레나 도토리)
+      const E = EXCHANGE[state.zone], de = E && Math.hypot(me.x - E.x, me.z - E.z);
+      if (E && de < RANGE.npc && de < bestD) { best = { type: 'exchange' }; bestD = de; }
+    }
+    if (state.zone === 'arena') for (const shop of FOOD_SHOPS) { // 🍢 푸드코트 가게 (판매창 앞)
+      const df = Math.hypot(me.x - shop.buy.x, me.z - shop.buy.z);
+      if (df < 2.6 && df < bestD) { best = { type: 'food', shop }; bestD = df; }
+    }
     if (state.zone === 'camp') { // 🎤 승강장 옆 타임테이블 팻말
       const dt2 = Math.hypot(me.x - TT_SIGN.x, me.z - TT_SIGN.z);
       if (dt2 < 2.6 && dt2 < bestD) { best = { type: 'timetable' }; bestD = dt2; }
@@ -1749,6 +1913,7 @@ function findInteraction() {
         const d = Math.hypot(me.x - pit.pos.x, me.z - pit.pos.z);
         if (d < RANGE.pit && d < bestD) { best = { type: 'pit', pit }; bestD = d; }
       }
+      if (!best && (arenaFloor(me.x, me.z, true) ?? 0) > 1.5 && me.char.action?.name !== 'dance') best = { type: 'dance' }; // 🕺 무대 위: 춤추기
       return best;
     }
   }
@@ -1819,8 +1984,20 @@ function promptFor(it) {
   if (it.type === 'balloonWait') return [`🎈 열기구가 오는 중이에요 <small>(1분마다 출발 · 승강장 전광판을 봐 주세요)</small>`, true];
   if (it.type === 'arenaBooth') return ['<kbd>E</kbd> 무대 신청 · 타임테이블 보기 🎤'];
   if (it.type === 'timetable') return ['<kbd>E</kbd> 아레나 무대 타임테이블 보기 🎤'];
+  if (it.type === 'dance') return ['<kbd>E</kbd> 무대에서 춤추기 🕺 <small>(움직이면 멈춰요)</small>'];
   if (it.type === 'arenaNpc') return [`<kbd>E</kbd> ${it.n.p.name}에게 말 걸기 ${it.n.p.icon}`];
-  if (it.type === 'festBooth') return inv.wood >= CFG.FESTIVAL_PRICE ? [`<kbd>E</kbd> ✦ 페스티벌 가루 받기 <small>(🪵 ${CFG.FESTIVAL_PRICE}개)</small>`] : [`✦ 페스티벌 가루는 장작 ${CFG.FESTIVAL_PRICE}개 <small>(🪵 ${inv.wood}/${CFG.FESTIVAL_PRICE} · 캠핑장에서 패 와요)</small>`, true];
+  if (it.type === 'festBooth') return inv.coins >= CFG.FESTIVAL_PRICE ? [`<kbd>E</kbd> ✦ 페스티벌 가루 사기 <small>(코인 🪙${CFG.FESTIVAL_PRICE}개)</small>`] : [`✦ 페스티벌 가루는 코인 🪙${CFG.FESTIVAL_PRICE}개 <small>(지금 코인 ${inv.coins}개 · 💱 도토리에게 장작을 코인으로 바꿔요)</small>`, true];
+  if (it.type === 'exchange') {
+    const E = EXCHANGE[state.zone], n = Math.floor(inv.wood / CFG.EXCHANGE_WOOD);
+    return n > 0 ? [`<kbd>E</kbd> 💱 ${E.name}에게 장작을 코인으로 바꾸기 <small>(장작 ${CFG.EXCHANGE_WOOD}개 = 코인 1개 · 지금 장작 ${inv.wood}개)</small>`]
+      : [`💱 ${E.name}: 장작 ${CFG.EXCHANGE_WOOD}개를 코인 🪙1개로 바꿔 줘요 <small>(지금 장작 ${inv.wood}개 · 장작을 패 오거나 창고에서 꺼내 와요)</small>`, true];
+  }
+  if (it.type === 'food') {
+    const F = FOODS[it.shop.id];
+    if (state.food) return [`${F.e} ${F.name} · 코인 🪙${F.price}개 <small>(먼저 들고 있는 걸 다 먹어요 · ${isTouch ? '먹기 버튼' : 'F'})</small>`, true];
+    return inv.coins >= F.price ? [`<kbd>E</kbd> ${F.e} ${F.name} 사기 <small>(코인 🪙${F.price}개 · ${F.bites}입)</small>`]
+      : [`${F.e} ${F.name} · 코인 🪙${F.price}개 <small>(지금 코인 ${inv.coins}개 · 💱 도토리에게 장작을 코인으로 바꿔요)</small>`, true];
+  }
   if (it.type === 'pit') {
     const p = it.pit;
     if (p.state === 'empty') {
@@ -1875,8 +2052,17 @@ function interact(it) {
   else if (it.type === 'balloon') { faceTo(BALLOON[state.zone].x, BALLOON[state.zone].z); net.send({ t: 'rideOn' }); }
   else if (it.type === 'arenaBooth') { faceTo(ARENA.apply.x, ARENA.apply.z); openArena(); }
   else if (it.type === 'timetable') { faceTo(TT_SIGN.x, TT_SIGN.z); openArena({ view: true }); }
+  else if (it.type === 'dance') doEmote('dance');
   else if (it.type === 'arenaNpc') { faceTo(it.n.x, it.n.z); crowd.talk(it.n); }
-  else if (it.type === 'festBooth') { faceTo(ARENA.booth.x, ARENA.booth.z); if (state.inv.wood >= CFG.FESTIVAL_PRICE) net.send({ t: 'festBuy' }); else UI.toast(`장작이 ${CFG.FESTIVAL_PRICE}개 필요해요 🪵`); }
+  else if (it.type === 'festBooth') { faceTo(ARENA.booth.x, ARENA.booth.z); if (state.inv.coins >= CFG.FESTIVAL_PRICE) net.send({ t: 'festBuy' }); else UI.toast(`🪙 코인이 ${CFG.FESTIVAL_PRICE}개 필요해요 · 💱 도토리에게 장작을 바꿔요`); }
+  else if (it.type === 'exchange') openExchange();
+  else if (it.type === 'food') {
+    const F = FOODS[it.shop.id];
+    faceTo(it.shop.buy.x, it.shop.buy.z);
+    if (state.food) UI.toast(`먼저 들고 있는 걸 다 먹어요 🍢 (${isTouch ? '먹기 버튼' : 'F'})`);
+    else if (state.inv.coins < F.price) UI.toast(`🪙 코인이 ${F.price}개 필요해요 · 💱 도토리에게 장작 ${CFG.EXCHANGE_WOOD}개를 코인 🪙1개로 바꿔요`, 3200);
+    else net.send({ t: 'foodBuy', shop: it.shop.id });
+  }
   else if (it.type === 'egg') { faceTo(EGG.x, EGG.z); me.char.play('light', { onImpact: () => {} }); net.send({ t: 'egg' }); }
 }
 /** 문 앞 「들어가기」: 문 안쪽에 서서 화로를 바라본다. 카메라는 들어가기 전 높이 · 거리를 기억해 두고 텐트 안에 맞춘다 */
@@ -1963,6 +2149,7 @@ function faceTo(x, z) { me.ry = Math.atan2(x - me.x, z - me.z); }
 
 function tryChop(it) {
   if (me.char.busy()) return;
+  if (state.food) { if (!state._chopFoodT || performance.now() - state._chopFoodT > 2500) { state._chopFoodT = performance.now(); UI.toast(`도끼를 들려면 먼저 다 먹어요 🍢 (${isTouch ? '먹기 버튼' : 'F'})`); } return; }
   const s = it.s;
   const dx = s.x - me.x, dz = s.z - me.z;
   const d = Math.hypot(dx, dz) || 1;
@@ -2070,6 +2257,134 @@ function throwPowder(i) {
   track('powder_use', { powder: state.inv.powders[i].effect });
 }
 
+// ---------------------------------------------------------------- 🍢 먹기 버튼 (v1.25): 음식을 들었을 때만. 휴대폰은 행동 버튼 위, PC 는 오른쪽 아래 (F 키와 같다)
+const eatBtn = document.createElement('button');
+eatBtn.id = 'eatBtn'; eatBtn.className = 'hidden'; eatBtn.type = 'button';
+eatBtn.innerHTML = '<span class="eat-ring"></span><span class="eat-ico"></span><span class="eat-left"></span>';
+eatBtn.setAttribute('aria-label', '한 입 먹기');
+$('hud').appendChild(eatBtn);
+eatBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); doBite(); });
+let lastBiteAt = -1e9, eatKey = '';
+const biteLineIdx = {};
+function doBite() {
+  if (!state.food || !me) return;
+  const now = performance.now();
+  if (now - lastBiteAt < CFG.FOOD_BITE_MS) return;
+  lastBiteAt = now;
+  me.char.eat();
+  net.send({ t: 'foodBite' });
+  const F = FOODS[state.food.id];
+  // 한 입마다 식욕 돋는 말 (메뉴마다 돌려 가며): 3인칭은 머리 위 말풍선, 1인칭은 화면 아래 자막
+  const L = FOOD_LINES[state.food.id];
+  if (L) {
+    const line = L[(biteLineIdx[state.food.id] = ((biteLineIdx[state.food.id] ?? Math.floor(Math.random() * L.length)) + 1) % L.length)];
+    if (view.fp) showEatLine(state.food.id, line); else me.char.say(line);
+  }
+  fpFood.t = 0; // 1인칭: 손에 든 음식을 입으로 가져온다
+  sound.pop();
+  updateEatBtn(true);
+}
+/** 먹기 버튼 모양: 음식 아이콘 · 남은 입 수 · 다음 입까지 차오르는 고리 */
+function updateEatBtn(force = false) {
+  const f = state.food, F = f && FOODS[f.id];
+  const show = !!F && !!me && state.ride == null && !document.body.classList.contains('chat-open');
+  const key = show ? `${f.id}|${f.left}` : '';
+  if (eatBtn.classList.contains('hidden') === show) { eatBtn.classList.toggle('hidden', !show); document.body.classList.toggle('eating', show); } // 📱 앉아 있을 때 장작 · 노래 버튼을 먹기 버튼 위로 올린다
+  if (!show) return;
+  if (force || key !== eatKey) {
+    eatKey = key;
+    eatBtn.querySelector('.eat-ico').innerHTML = FOOD_ICON[f.id] || F.e; // 직접 그린 그림 (붕어빵이 생선 이모지로 보이던 문제)
+    eatBtn.querySelector('.eat-left').textContent = isTouch ? `${f.left}/${F.bites}` : `F · ${f.left}/${F.bites}`;
+  }
+  placeEatBtn(force);
+  const cd = Math.min(1, (performance.now() - lastBiteAt) / CFG.FOOD_BITE_MS);
+  eatBtn.style.setProperty('--cd', cd.toFixed(3));
+  eatBtn.classList.toggle('cool', cd < 1);
+}
+
+/**
+ * 📍 먹기 버튼 자리 (v1.26): 고정 자리 대신, 지금 화면에 보이는 버튼 · 창과 겹치지 않는 첫 빈자리로
+ *   (휴대폰 가로 화면의 채팅, 가방 창, 가게 앞 안내 줄, PC 앉았을 때 노래 · 시점 버튼, 좁은 PC 창의 가방 버튼 등과 겹치던 문제)
+ *   자리 후보는 오른쪽 아래부터 위 · 왼쪽으로, 늘 앞선 자리부터 (가방 창 등이 닫히면 제자리로). 0.4초마다 다시 본다
+ */
+const EAT_AVOID = 'button, .pill, #chatLog, #chat, input, #status, #topright, #mapPanel, #radar, #emotePanel, #bagPanel, #powders > *, #prompt, #exPanel, #dialog';
+let eatSpot = -1, eatPlaceT = 0;
+function placeEatBtn(force = false) {
+  const now = performance.now();
+  if (!force && now - eatPlaceT < 400) return;
+  eatPlaceT = now;
+  const W = innerWidth, H = innerHeight, S = eatBtn.offsetWidth || 66, pad = 8;
+  const A = isTouch ? 26 : 30, step = S + 22;
+  const spots = []; // [right, bottom]
+  // 휴대폰: 첫 자리 = 행동 버튼 위 (bottom 124) → 더 위 → 왼쪽 줄. PC: 첫 자리 = 오른쪽 맨 아래 → 위 → 왼쪽 줄
+  const bottomOf = (row) => (isTouch ? (row === 0 ? 34 : 124 + (row - 1) * step) : 30 + row * step);
+  for (const col of [0, 1, 2]) for (const row of (isTouch && col === 0 ? [1, 2, 3, 4] : [0, 1, 2, 3, 4])) spots.push([A + col * (S + 24), bottomOf(row)]);
+  const rects = [];
+  for (const el of document.querySelectorAll(EAT_AVOID)) {
+    if (el === eatBtn || eatBtn.contains(el) || el.closest('.hidden')) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 3 || r.height < 3) continue;
+    const cs = getComputedStyle(el);
+    if (cs.visibility === 'hidden' || +cs.opacity < 0.05 || cs.display === 'none') continue;
+    rects.push(r);
+  }
+  const free = ([rt, bt]) => {
+    const x0 = W - rt - S - pad, x1 = W - rt + pad, y0 = H - bt - S - pad, y1 = H - bt + pad;
+    if (x0 < 0 || y0 < 60) return false;
+    return rects.every((r) => r.right <= x0 || r.left >= x1 || r.bottom <= y0 || r.top >= y1);
+  };
+  let i = spots.findIndex(free); // 늘 앞선(원래) 자리부터 — 창이 닫히면 제자리로 돌아온다
+  if (i < 0) i = 0;
+  if (i === eatSpot) return;
+  eatSpot = i;
+  eatBtn.style.right = `${spots[i][0]}px`; eatBtn.style.bottom = `${spots[i][1]}px`;
+}
+addEventListener('resize', () => { eatSpot = -1; });
+
+/** 1인칭 자막: 먹을 때 나오는 말 (화면 아래 가운데, 음식 그림과 함께) */
+const eatLineEl = document.createElement('div');
+eatLineEl.id = 'eatLine'; eatLineEl.className = 'eat-line';
+$('hud').appendChild(eatLineEl);
+function showEatLine(id, text) {
+  eatLineEl.innerHTML = `<i>${FOOD_ICON[id] || ''}</i><span></span>`;
+  eatLineEl.querySelector('span').textContent = text;
+  eatLineEl.classList.remove('on'); void eatLineEl.offsetWidth; eatLineEl.classList.add('on');
+}
+
+/**
+ * 🍢 1인칭으로 먹기 (v1.26): 1인칭에서는 내 손이 안 보여 먹는 줄 몰랐다 → 손에 든 음식을 화면 오른쪽 아래에 보여 주고,
+ *   한 입 먹을 때 입 쪽(화면 가운데 아래)으로 가져왔다가 오물오물 · 고개를 살짝 숙였다 돌아온다. 먹을수록 줄어든다
+ */
+const fpFood = { g: null, id: null, set: null, t: -1 };
+const fpV = new THREE.Vector3(), fpQ = new THREE.Quaternion(), fpE = new THREE.Euler();
+function updateFpFood(dt) {
+  const on = view.fp && !!state.food && !!me && state.ride == null && !!FOODS[state.food.id];
+  if (!on) { if (fpFood.g) fpFood.g.visible = false; fpFood.t = -1; return; }
+  if (fpFood.id !== state.food.id) {
+    if (fpFood.g) { scene.remove(fpFood.g); fpFood.g.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); }
+    const f = makeFood(state.food.id);
+    fpFood.g = new THREE.Group(); fpFood.g.add(f.group); f.group.position.y = -0.12;
+    fpFood.g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } });
+    fpFood.g.userData.ds = 'fp-food';
+    fpFood.set = f.set; fpFood.id = state.food.id;
+    scene.add(fpFood.g);
+  }
+  const F = FOODS[state.food.id];
+  fpFood.set(Math.max(0, Math.min(1, state.food.left / Math.max(1, F.bites))));
+  fpFood.g.visible = true;
+  let up = 0;
+  if (fpFood.t >= 0) { fpFood.t += dt; const p = fpFood.t / 1.4; if (p >= 1) fpFood.t = -1; else up = Math.sin(Math.min(1, p * 1.6) * Math.PI / 2) * (p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3); }
+  const chew = up > 0.85 ? Math.sin(performance.now() / 70) * 0.008 : 0; // 오물오물
+  const sway = Math.sin(performance.now() / 900) * 0.006;                // 들고 있을 때 아주 살짝 흔들림
+  fpV.set(0.23 - 0.2 * up, -0.25 + 0.19 * up + sway + chew, -0.56 + 0.22 * up);
+  camera.localToWorld(fpV);
+  fpFood.g.position.copy(fpV);
+  fpE.set(-0.15 + 0.85 * up, -0.35 + 0.3 * up, 0.12 - 0.1 * up);
+  fpFood.g.quaternion.copy(camera.quaternion).multiply(fpQ.setFromEuler(fpE));
+  fpFood.g.scale.setScalar(0.78);
+  if (up > 0) camera.rotateX(-0.05 * up); // 고개를 살짝 숙여 한 입
+}
+
 // ---------------------------------------------------------------- 입력
 /** 🦘 점프 (v1.23.4): 서 있을 때만 (앉아 있거나 열기구 · 텐트 소파에서는 안 됨). 다른 사람 화면에도 보인다 */
 function canJump() { return !!me && !state.sitting && !state.lounge && state.ride == null; }
@@ -2109,8 +2424,11 @@ function actionFor(it) {
   if (it.type === 'balloon') return { icon: '🎈', label: '타기' };
   if (it.type === 'arenaBooth') return { icon: '🎤', label: '무대 신청' };
   if (it.type === 'timetable') return { icon: '🎤', label: '타임테이블' };
+  if (it.type === 'dance') return { icon: '🎵', label: '춤추기' };
   if (it.type === 'arenaNpc') return { icon: '💬', label: '말 걸기' };
-  if (it.type === 'festBooth') return state.inv.wood >= CFG.FESTIVAL_PRICE ? { icon: '✦', label: '가루 받기' } : null;
+  if (it.type === 'festBooth') return state.inv.coins >= CFG.FESTIVAL_PRICE ? { icon: '✦', label: '가루 사기' } : null;
+  if (it.type === 'exchange') return state.inv.wood >= CFG.EXCHANGE_WOOD ? { icon: '🪙', label: '환전' } : null;
+  if (it.type === 'food') { const F = FOODS[it.shop.id]; return !state.food && state.inv.coins >= F.price ? { icon: F.e, label: `사기 🪙${F.price}` } : null; }
   if (it.type === 'pit') {
     const p = it.pit;
     if (p.state === 'empty' && state.inv.wood >= CFG.WOOD_PER_FIRE) return { icon: '🪵', label: '장작 쌓기' };
@@ -2283,6 +2601,7 @@ addEventListener('keydown', (e) => {
     if (['Escape', 'KeyE'].includes(e.code) && !e.repeat) closeStore();
     return;
   }
+  if (exIsOpen() && ['Escape', 'KeyE'].includes(e.code) && !e.repeat) { closeExchange(); return; }
   if (shopIsOpen()) {
     if (['Escape', 'KeyE'].includes(e.code) && !e.repeat) closeShop();
     return;
@@ -2304,6 +2623,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && !emotePanel.classList.contains('hidden')) { setEmotePanel(false); return; }
   keys.add(e.code);
   if (e.code === 'KeyM' && !e.repeat && state.sitting) { e.preventDefault(); openMusicModal(); return; }
+  if (e.code === 'KeyF' && !e.repeat && state.food) { doBite(); return; } // 🍢 음식을 들고 있으면 F = 한 입 (장작 넣기는 버튼으로)
   if (e.code === 'KeyF' && !e.repeat && feedPit()) { feedFire(); return; }
   if (e.code === 'KeyV' && !e.repeat) { if (state.sitting || state.lounge) setView(!view.fp); else UI.toast('모닥불 · 텐트 화로 · 벤치에 앉으면 1인칭 · 3인칭을 바꿀 수 있어요', 2000); return; }
   if (e.code === 'KeyE' && !e.repeat) {
@@ -2367,7 +2687,7 @@ canvas.addEventListener('wheel', (e) => {
 }, { passive: true });
 
 // ---------------------------------------------------------------- 업데이트
-function collide(p, r = 0.35) {
+function collide(p, r = 0.35, prev = null) {
   for (const c of colliders) {
     if (c.theme && c.theme !== state.theme) continue; // 테마에서만 있는 것 (크리스마스 트리 등)
     const dx = p.x - c.x, dz = p.z - c.z;
@@ -2396,9 +2716,27 @@ function collide(p, r = 0.35) {
     const dx = p.x - g.x, dz = p.z - g.z, d = Math.hypot(dx, dz), min = BASKET_R + 0.2 + r;
     if (d < min && d > 1e-6) { p.x = g.x + (dx / d) * min; p.z = g.z + (dz / d) * min; }
   }
-  const B = state.zone === 'arena' ? ARENA.bounds : BOUNDS; // 캠핑장 · 아레나 사이는 열기구로만
+  if (state.zone === 'arena') { if (prev) arenaStep(p, prev); else clampArena(p); return; } // 🕺 무대 · 계단 · 옆 통로 (v1.24)
+  const B = BOUNDS; // 캠핑장 · 아레나 사이는 열기구로만
   p.x = Math.min(B.maxX, Math.max(B.minX, p.x));
   p.z = Math.min(B.maxZ, Math.max(B.minZ, p.z));
+}
+/** 🕺 무대가 열려 있는지: 공연 중이거나 곧(30초 안) 시작하면 닫힌다 */
+function stageOpen(now = serverNow()) {
+  const sh = arena.show;
+  if (sh && now >= sh.startedAt - STAGE_WALK.closeLead && (!sh.endsAt || now < sh.endsAt)) return false;
+  const nx = arena.next(now);
+  return !(nx && nx.at - now < STAGE_WALK.closeLead);
+}
+/** 아레나 한 걸음: 걸을 수 있는 곳(마당 · 옆 통로 · 계단 · 열린 무대)으로만, 턱(무대 앞 끝 · 계단 옆)은 못 넘는다. 막히면 벽을 따라 미끄러진다 */
+function arenaStep(p, prev) {
+  const open = stageOpen();
+  const h0 = arenaFloor(prev.x, prev.z, true) ?? 0;
+  const ok = (x, z) => { const h = arenaFloor(x, z, open); return h != null && Math.abs(h - h0) <= 0.8 * Math.hypot(x - prev.x, z - prev.z) + 0.08; };
+  if (ok(p.x, p.z)) return;
+  if (ok(p.x, prev.z)) { p.z = prev.z; return; }
+  if (ok(prev.x, p.z)) { p.x = prev.x; return; }
+  p.x = prev.x; p.z = prev.z;
 }
 const rideTmp = new THREE.Vector3();
 
@@ -2456,9 +2794,10 @@ function updateLocal(dt) {
       const l = Math.hypot(mx, mz);
       mx /= l; mz /= l;
       const sp = run ? 7.5 : 4.5;
+      const prev = { x: me.x, z: me.z };
       me.x += mx * sp * dt;
       me.z += mz * sp * dt;
-      collide(me);
+      collide(me, 0.35, prev);
       me.ry = lerpAngle(me.ry, Math.atan2(mx, mz), Math.min(1, dt * 14));
       me.char.setAnim(run ? 'run' : 'walk');
     } else {
@@ -2647,6 +2986,10 @@ function updateCamera(dt, t) {
       P.set(T.x + (P.x - T.x) * lo, T.y + (P.y - T.y) * lo, T.z + (P.z - T.z) * lo);
     }
   }
+  if (me && state.zone === 'arena' && state.ride == null) { // 🕺 무대 위: 카메라가 대형 전광판 뒤로 넘어가 화면이 가려지지 않게 (전광판 앞까지 당긴다)
+    const T = cam.target, P = camera.position, wallZ = ARENA.screen.z + 1.1;
+    if (P.z < wallZ && T.z > wallZ && Math.abs(P.x - ARENA.stage.x) < 24) { const k = (T.z - wallZ) / (T.z - P.z); P.set(T.x + (P.x - T.x) * k, T.y + (P.y - T.y) * k, wallZ); }
+  }
   if (state.shake > 0) {
     state.shake -= dt;
     camera.position.x += (Math.random() - 0.5) * state.shake * 0.4;
@@ -2776,15 +3119,25 @@ function updateNpc(dt) {
     }
     const kp = curKeeper();
     if (Math.hypot(me.x - kp.x, me.z - kp.z) > RANGE.keeper + 2.5 && storeIsOpen()) closeStore();
+    if (exIsOpen()) { const E = EXCHANGE[state.zone]; if (!E || state.ride != null || Math.hypot(me.x - E.x, me.z - E.z) > RANGE.npc + 2.5) closeExchange(); }
   }
   npc.update(dt);
   keeper.update(dt);
   if (state.zone === 'arena' || state.ride != null) arenaKeeper.update(dt);
+  { const X = exchange[state.zone] || exchange.camp; X.ch.update(dt); X.booth.update(dt); } // 💱 환전원 (지금 있는 곳만)
+  // 🕺 무대가 닫히면 (공연 30초 전) 무대 · 계단 위에 있던 나는 옆 통로로 내려온다
+  if (me && state.zone === 'arena' && state.ride == null && !state.sitting && arenaFloor(me.x, me.z, stageOpen()) == null) {
+    const s = me.x < 0 ? -1 : 1;
+    me.x = ARENA.stage.x + s * 19.4; me.z = 302.6;
+    if (me.char.action?.name === 'dance') me.char.action = null;
+    UI.toast('🎤 곧 공연이 시작돼요! 무대 아래로 내려왔어요');
+  }
   crowd.update(dt, me, state.zone === 'arena' || state.ride != null, !!(arena.show && serverNow() >= arena.show.startedAt));
   { // 🙌 관객 · 🎸 밴드 · 🎆 무대 연출: 곡이 나오는 동안
     const now = serverNow(), show = arena.show && now >= arena.show.startedAt ? arena.show : null;
     const playing = !!show && (state.zone === 'arena' || state.ride != null);
-    fans.update(dt, performance.now() / 1000, playing);
+    fanDt += dt; // 📱 가벼운 화질: 관객 무리는 두 프레임에 한 번 (움직임은 같게, 계산은 절반)
+    if (!lowSpec || (fanTick = !fanTick)) { fans.update(fanDt, performance.now() / 1000, playing, (p) => !arena.food.wingVisible(p.x)); fanDt = 0; }
     const nx = arena.next(now);
     const onStage = !!show || (!!nx && nx.at - now < 30000); // 곡 시작 30초 전에 무대로 걸어 들어온다
     band.update(dt, performance.now() / 1000, playing, onStage);
@@ -2796,6 +3149,16 @@ function updateNpc(dt) {
       if (state.zone === 'arena' && now - show.startedAt < 12000) effects.play('stageopen', new THREE.Vector3(ARENA.stage.x, 0, ARENA.stage.z + 5.5), '#ffcf8a');
     }
   }
+}
+
+/** 🏮 아레나 흙길 등을 켜는 사람들: 나 + 아레나에 있는 다른 사람 (열기구를 타고 있지 않은) */
+const walkersBuf = [];
+function arenaWalkers() {
+  walkersBuf.length = 0;
+  if (state.zone !== 'arena') return walkersBuf;
+  if (me && state.ride == null) walkersBuf.push(me);
+  for (const r of remotes.values()) { const p = r.ch.root.position; if (r.ride == null && p.z > 290) walkersBuf.push(p); }
+  return walkersBuf;
 }
 
 // ---------------------------------------------------------------- 🏡 캠핑장 주민 (v1.22.0)
@@ -3083,9 +3446,10 @@ function frame(now = performance.now()) {
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
   shared.uTime.value = t;
+  updateEatBtn(); // 🍢 먹기 버튼 (고리 차오르기)
 
   // 🎈 열기구를 먼저 움직이고 나서 탄 사람 · 카메라를 맞춘다 (반대 순서면 한 프레임 늦게 따라가 바구니 밖으로 삐져나오고 덜컹인다)
-  arena.update(dt, t, serverNow(), { zone: state.zone, ride: state.ride, energy: Math.max(arena.show && serverNow() >= arena.show.startedAt ? 1 : 0, performance.now() < state.festUntil ? 1 : 0) });
+  arena.update(dt, t, serverNow(), { zone: state.zone, ride: state.ride, eye: camera.position, walkers: arenaWalkers(), energy: Math.max(arena.show && serverNow() >= arena.show.startedAt ? 1 : 0, performance.now() < state.festUntil ? 1 : 0) });
   updateLocal(dt);
   updateTentState();
   tentRoom.fadeNear(camera.position, me && !view.fp && !state.tent ? me : null);
@@ -3147,6 +3511,7 @@ function frame(now = performance.now()) {
     remotes: [...remotes.values()].map((r) => r.ch.root.position),
   });
 
+  updateFpFood(dt); // 🍢 1인칭: 손에 든 음식 (카메라 앞)
   composer.render();
   labelRenderer.render(scene, camera);
 }

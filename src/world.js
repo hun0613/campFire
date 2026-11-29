@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toon, glow, radialTexture, textTexture, mulberry32 } from './toon.js';
 import { createSky } from './sky.js';
 import { fingerpost, hangingSign } from './signs.js';
-import { CFG, TENTS, PITS, STUMPS, NPC, KEEPER, WOODYARD, BOUNDS, FENCE, GATES, SUNSET, TENT_WH, TENT_RH, EGG, PLAZA_BENCHES, BALLOON } from '../shared/config.js';
+import { CFG, TENTS, PITS, STUMPS, NPC, KEEPER, WOODYARD, BOUNDS, FENCE, GATES, SUNSET, TENT_WH, TENT_RH, EGG, PLAZA_BENCHES, BALLOON, STAGE_WALK, arenaFloor } from '../shared/config.js';
 import { buildTrail } from './trail.js';
 import { create as createBench } from './elements/molecules/bench.js';
 import { placeElement } from './elements/place.js';
@@ -1118,7 +1118,9 @@ export function buildWorld(scene, { lowSpec = false } = {}) {
     updaters.push((t, dt, shared) => { mat.uniforms.uTime.value = t; mat.uniforms.uScale.value = shared.uScale.value; });
   }
 
+  const SW = STAGE_WALK;
   function heightAt(x, z) {
+    if (z > SW.deck.minZ - 1 && z < SW.lane.minZ + 7 && Math.abs(x) < SW.lane.x1 + 1) return arenaFloor(x, z, true) ?? 0; // 🕺 아레나 무대 · 계단 (v1.24)
     for (const d of decks) if (x > d.minX && x < d.maxX && z > d.minZ && z < d.maxZ) return d.h;
     return trail.heightAt(x, z); // 언덕 · 다리 · 데크
   }

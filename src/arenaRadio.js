@@ -5,17 +5,30 @@
 // - 거의 안 들리면 멈춰 둔다 (배터리 · 데이터). 다시 커지면 그 자리부터
 // - 🏟️ 야외 페스티벌장 공간감 (v1.23.4): 넓은 야외 울림(직접 만든 잔향) · 무대 스피커가 둘레에 맞고 돌아오는 짧은 메아리 ·
 //   멀수록 고음이 깎여 먹먹해지고 울림이 많아지는 거리감 · 무대가 화면 어느 쪽에 있는지 따라 왼쪽/오른쪽 (카메라를 돌리면 소리 방향도)
-const TRACKS = ['/sounds/stanby1.m4a', '/sounds/stanby2.m4a', '/sounds/stanby3.m4a'];
+const PLAYLISTS = {
+  base: ['/sounds/stanby1.m4a', '/sounds/stanby2.m4a', '/sounds/stanby3.m4a'],
+  christmas: ['/sounds/christmas_stanby1.m4a', '/sounds/christmas_stanby2.m4a', '/sounds/christmas_stanby3.m4a'], // 🎄 크리스마스 테마 (v1.26)
+};
+// 목록마다 울림 세기: 크리스마스는 눈 덮인 겨울밤 광장처럼 더 길고 넓게 울린다 (요청 2026-11-29)
+//   verb: 야외 울림 양 · echo: 메아리 양 · dry: 바로 들리는 소리 · tail: 울림 길이(초) · decay: 사라지는 빠르기 (작을수록 길게)
+const SPACE = {
+  base: { verb: 1, echo: 1, dry: 1, tail: 2.8, decay: 2.3, delay: 0.13, fb: 0.22 },
+  christmas: { verb: 2.1, echo: 1.7, dry: 0.82, tail: 4.2, decay: 1.35, delay: 0.19, fb: 0.32 },
+};
 const LEVEL = 0.42;   // 최대 크기 (모닥불 · 효과음과 어울리게)
 const FADE = 1.6;     // 따라가는 빠르기 (초: 클수록 천천히 — 약 5초면 거의 다 바뀐다)
 
 export class ArenaRadio {
   /** @param {import('./audio.js').Sound} sound */
-  constructor(sound) {
+  /** @param {{ lite?: boolean }} [o] lite: 휴대폰 — 잔향 계산을 가볍게 */
+  constructor(sound, { lite = false } = {}) {
     this.sound = sound;
+    this.lite = lite;
     this.el = null;
     this.gain = null;
     this.idx = 0;
+    this.tracks = PLAYLISTS.base;
+    this.sp = SPACE.base;
     this.level = 0;   // 지금 크기 (0~1)
     this.want = 0;
     this.primed = false;
@@ -28,7 +41,7 @@ export class ArenaRadio {
     el.preload = 'none';
     el.crossOrigin = 'anonymous';
     el.setAttribute('playsinline', '');
-    el.src = TRACKS[this.idx];
+    el.src = this.tracks[this.idx];
     el.addEventListener('ended', () => this.#next());
     el.addEventListener('error', () => this.#next()); // 한 곡이 안 열리면 다음 곡으로
     try {
@@ -40,11 +53,11 @@ export class ArenaRadio {
       this.lowBoost = ctx.createBiquadFilter(); this.lowBoost.type = 'lowshelf'; this.lowBoost.frequency.value = 160; this.lowBoost.gain.value = 0; // 멀리선 저음이 더 남는다
       this.dry = ctx.createGain();
       this.pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
-      this.echo = ctx.createDelay(1); this.echo.delayTime.value = 0.13;
-      const fb = ctx.createGain(); fb.gain.value = 0.22;
+      this.echo = ctx.createDelay(1); this.echo.delayTime.value = this.sp.delay;
+      const fb = this.fb = ctx.createGain(); fb.gain.value = this.sp.fb;
       const echoLp = ctx.createBiquadFilter(); echoLp.type = 'lowpass'; echoLp.frequency.value = 2600;
       this.echoWet = ctx.createGain();
-      this.verb = ctx.createConvolver(); this.verb.buffer = festivalImpulse(ctx);
+      this.verb = ctx.createConvolver(); this.verb.buffer = festivalImpulse(ctx, this.sp, this.lite);
       this.verbWet = ctx.createGain();
       this.gain = ctx.createGain(); this.gain.gain.value = 0;
       src.connect(this.lp); this.lp.connect(this.lowBoost);
@@ -59,10 +72,29 @@ export class ArenaRadio {
     return true;
   }
 
+  /** 🎄 테마에 맞는 대기 음악으로 (크리스마스: christmas_stanby1 → 2 → 3). 바뀌면 첫 곡부터, 틀고 있었으면 이어서 튼다 */
+  setPlaylist(name) {
+    const list = PLAYLISTS[name] || PLAYLISTS.base;
+    if (list === this.tracks) return;
+    this.tracks = list; this.idx = 0;
+    this.sp = SPACE[name] || SPACE.base;
+    if (this.verb) { // 울림도 목록에 맞게 (잔향 · 메아리 길이 · 양)
+      const ctx = this.sound.ctx, t0 = ctx.currentTime;
+      this.verb.buffer = festivalImpulse(ctx, this.sp, this.lite);
+      this.echo.delayTime.setTargetAtTime(this.sp.delay, t0, 0.3);
+      this.fb.gain.setTargetAtTime(this.sp.fb, t0, 0.3);
+      this.#space(this.lastD ?? 60, this.lastPan ?? 0);
+    }
+    if (!this.el) return;
+    const playing = !this.el.paused;
+    this.el.src = this.tracks[0];
+    if (playing) this.el.play().catch(() => {});
+  }
+
   #next() {
     if (!this.el) return;
-    this.idx = (this.idx + 1) % TRACKS.length;
-    this.el.src = TRACKS[this.idx];
+    this.idx = (this.idx + 1) % this.tracks.length;
+    this.el.src = this.tracks[this.idx];
     if (this.level > 0.005) this.el.play().catch(() => {});
   }
 
@@ -90,13 +122,16 @@ export class ArenaRadio {
     const k = Math.min(1, Math.max(0, (d - 30) / 200)); // 0 = 무대 앞, 1 = 거의 안 들리는 거리
     this.lp.frequency.setTargetAtTime(16000 * Math.pow(1400 / 16000, k), t0, tc);
     this.lowBoost.gain.setTargetAtTime(4 * k, t0, tc);
-    this.dry.gain.setTargetAtTime(1 - 0.4 * k, t0, tc);
-    this.verbWet.gain.setTargetAtTime(0.2 + 0.32 * k, t0, tc);
-    this.echoWet.gain.setTargetAtTime(0.07 + 0.1 * k, t0, tc);
+    const sp = this.sp; this.lastD = d; this.lastPan = pan;
+    this.dry.gain.setTargetAtTime((1 - 0.4 * k) * sp.dry, t0, tc);
+    this.verbWet.gain.setTargetAtTime((0.2 + 0.32 * k) * sp.verb * (this.lite ? 1.15 : 1), t0, tc);
+    this.echoWet.gain.setTargetAtTime((0.07 + 0.1 * k) * sp.echo, t0, tc);
     if (this.pan) this.pan.pan.setTargetAtTime(pan, t0, tc);
   }
 
   update(dt, want, space = null) {
+    if (!Number.isFinite(want)) want = 0; // 위치가 잠깐 비어도 (NaN) 소리 장치가 멈추지 않게
+    if (space && !Number.isFinite(space.dist)) space = null;
     this.want = want;
     if (!this.#ensure()) return;
     if (space && this.level > 0.005) { this.spaceT = (this.spaceT || 0) - dt; if (this.spaceT <= 0) { this.spaceT = 0.15; this.#space(space.dist, space.pan); } }
@@ -130,16 +165,18 @@ export function showLevel(now, show, next, lead = 8000) {
  * 야외 페스티벌장 잔향 (직접 만든다): 25ms 뒤 시작, 처음엔 띄엄띄엄 굵은 반사(무대 지붕 · 스피커 탑 · 둘레 나무),
  * 그 뒤 2.6초 동안 서서히 사라지는 넓은 울림. 왼쪽 · 오른쪽을 다르게 흩어 넓게 퍼지는 느낌
  */
-function festivalImpulse(ctx) {
-  const sr = ctx.sampleRate, len = Math.floor(sr * 2.8), pre = Math.floor(sr * 0.025);
+function festivalImpulse(ctx, sp = SPACE.base, lite = false) {
+  // 📱 휴대폰: 잔향 길이를 약 절반으로 (잔향 계산은 길이에 비례해 무겁다 → 노래가 지직거리는 원인)
+  const tail = lite ? Math.min(sp.tail, sp.tail * 0.5 + 0.4) : sp.tail;
+  const sr = ctx.sampleRate, len = Math.floor(sr * tail), pre = Math.floor(sr * 0.025);
   const buf = ctx.createBuffer(2, len, sr);
   for (let ch = 0; ch < 2; ch++) {
     const d = buf.getChannelData(ch);
     let lp = 0;
     for (let i = pre; i < len; i++) {
       const t = (i - pre) / sr;
-      lp += (Math.random() * 2 - 1 - lp) * (0.55 - 0.35 * Math.min(1, t / 2)); // 뒤로 갈수록 고음이 먼저 사라진다
-      d[i] = lp * Math.exp(-t * 2.3) * 0.6;
+      lp += (Math.random() * 2 - 1 - lp) * (0.55 - 0.35 * Math.min(1, t / (tail * 0.7))); // 뒤로 갈수록 고음이 먼저 사라진다
+      d[i] = lp * Math.exp(-t * sp.decay * (lite ? sp.tail / tail : 1)) * 0.6;
     }
     for (const [ms, g] of [[38, 0.5], [61, 0.35], [97, 0.3], [140, 0.22], [210, 0.16]]) { // 굵은 초기 반사 (좌우 조금 엇갈려)
       const i = pre + Math.floor(sr * (ms + (ch ? 7 : 0)) / 1000);

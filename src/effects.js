@@ -58,14 +58,15 @@ export class Effects {
     const hi = color.clone().multiplyScalar(1.8);
     const pale = color.clone().lerp(WHITE, 0.25).multiplyScalar(1.3);
     const c = center;
-    // 공통: 펑!
-    for (let i = 0; i < 70; i++) {
+    // 공통: 펑! (✦ 페스티벌 쇼의 무대 · 하늘 · 객석 연출은 따로 시작한다)
+    const quiet = type === 'festfire' || type === 'festsky' || type === 'festrain' || type === 'flare';
+    for (let i = 0; i < (quiet ? 0 : 70); i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = R(1, 3.2);
       this.g.spawn({ x: c.x, y: c.y + 0.6, z: c.z, vx: Math.cos(a) * sp, vy: R(1.5, 4), vz: Math.sin(a) * sp, color: i % 3 ? hi : pale, size: R(0.15, 0.3), life: R(0.6, 1.2), drag: 2.2, grav: -0.5 });
     }
     const durations = { sparkle: 8, spiral: 10, pillar: 7, rings: 10, fireflies: 12, stars: 8, hearts: 10, rainbow: 12,
-      aurora: 14, fireworks: 13, petals: 13, galaxy: 14, butterflies: 14, lanterns: 15, cheers: 12, festival: 16, stagepyro: 6, stageopen: 13 }; // 아래 줄은 ✦ 특별한 가루
+      aurora: 14, fireworks: 13, petals: 13, galaxy: 14, butterflies: 14, lanterns: 15, cheers: 12, festival: 16, stagepyro: 6, stageopen: 13, festfire: 10, flare: 1.8, festsky: 13, festrain: 11 }; // festfire · flare · festsky · festrain: ✦ 페스티벌 쇼 (v1.25) // 아래 줄은 ✦ 특별한 가루
     const e = { type, c: c.clone(), color, hi, pale, t: 0, dur: durations[type] || 8, acc: 0, n: 0 };
     this.emitters.push(e);
     if (type === 'sparkle') {
@@ -435,6 +436,74 @@ export class Effects {
               const side = Math.random() < 0.5 ? -1 : 1;
               tmp.setHSL(R(0.45, 0.95), 0.7, 0.86);
               this.s.spawn({ x: c.x + side * R(9, 14), y: R(2.2, 3), z: c.z + R(-0.5, 0.5), vx: -side * R(0.2, 0.8), vy: R(0.45, 0.95), vz: R(0.6, 1.2), drag: 0.08, color: tmp, size: R(0.38, 0.72), life: R(6, 8.5), shape: 4, alpha: 0.75, bob: 0.5 });
+            }
+          }
+          break;
+        }
+        case 'festfire': { // 🔥 ✦ 파이어 쇼 (v1.25): c = 무대 앞 가운데. 무대 앞 불기둥 9개가 왼쪽 → 오른쪽 → 왼쪽으로 파도치듯 차례로 솟는다 (세 번)
+          const wave = Math.floor(e.t / 3), u = (e.t % 3) / 3;
+          if (wave < 3) {
+            const order = wave % 2 ? 8 - Math.floor(u * 9) : Math.floor(u * 9);
+            for (let j = 0; j < 9; j++) {
+              if (Math.abs(j - order) > 0) continue;
+              const x = c.x - 13 + j * 3.25;
+              for (let q = Math.max(1, Math.round(dt * 260)); q > 0; q--) {
+                tmp.setHSL(R(0.03, 0.1), 1, R(0.5, 0.62)).multiplyScalar(2.6);
+                this.g.spawn({ x: x + R(-0.3, 0.3), y: 1.7, z: c.z + R(-0.3, 0.3), vx: R(-0.6, 0.6), vy: R(11, 15), vz: R(-0.6, 0.6), grav: 6, drag: 1.1, color: tmp, size: R(0.5, 0.8), life: R(0.9, 1.3) });
+              }
+            }
+          }
+          // 마지막: 아홉 개가 한꺼번에 크게
+          if (e.t > 9 && !e.fin) {
+            e.fin = true;
+            for (let j = 0; j < 9; j++) for (let q = 0; q < 40; q++) {
+              tmp.setHSL(R(0.03, 0.12), 1, R(0.52, 0.66)).multiplyScalar(2.6);
+              this.g.spawn({ x: c.x - 13 + j * 3.25, y: 1.7, z: c.z, vx: R(-0.6, 0.6), vy: R(14, 19), vz: R(-0.6, 0.6), grav: 6, drag: 1, color: tmp, size: R(0.4, 0.6), life: R(1, 1.5) });
+            }
+          }
+          break;
+        }
+        case 'flare': { // 🔥 객석 모닥불이 한 번 크게 화르륵 (c = 모닥불)
+          if (e.t < 0.9) for (let q = Math.max(1, Math.round(dt * 90)); q > 0; q--) {
+            tmp.setHSL(R(0.04, 0.11), 1, R(0.52, 0.64)).multiplyScalar(2.2);
+            this.g.spawn({ x: c.x + R(-0.4, 0.4), y: c.y + 0.4, z: c.z + R(-0.4, 0.4), vx: R(-0.5, 0.5), vy: R(5, 8), vz: R(-0.5, 0.5), grav: 3, drag: 1.2, color: tmp, size: R(0.25, 0.4), life: R(0.6, 1.0) });
+          }
+          break;
+        }
+        case 'festsky': { // 🎆 ✦ 불꽃놀이 피날레 (v1.25): c = 무대 가운데. 무대 뒤 하늘에 큰 불꽃 — 둥근 불꽃 · 하트 · 별, 마지막엔 큰 국화 셋
+          e.wacc = (e.wacc || 0) + dt;
+          const shot = (kind, bx, by, bz, col) => {
+            const col2 = col.clone().lerp(WHITE, 0.55);
+            if (kind === 'heart') { // 하트 모양으로 퍼진다 (객석에서 보이는 면 = x · y)
+              for (let k = 0; k < 90; k++) { const th = (k / 90) * Math.PI * 2, hx = 16 * Math.sin(th) ** 3, hy = 13 * Math.cos(th) - 5 * Math.cos(2 * th) - 2 * Math.cos(3 * th) - Math.cos(4 * th);
+                this.g.spawn({ x: bx, y: by, z: bz, vx: hx * 0.42, vy: hy * 0.42, vz: R(-0.3, 0.3), grav: 0.9, drag: 1.3, color: k % 3 ? col : col2, size: R(0.38, 0.5), life: R(2.0, 2.6) }); }
+            } else if (kind === 'star') { // 별: 다섯 갈래
+              for (let k = 0; k < 100; k++) { const arm = k % 5, th = arm * (Math.PI * 2 / 5) + Math.PI / 2, sp = R(2, 9);
+                this.g.spawn({ x: bx, y: by, z: bz, vx: Math.cos(th) * sp, vy: Math.sin(th) * sp, vz: R(-0.3, 0.3), grav: 1, drag: 1.2, color: k % 4 ? col : col2, size: R(0.32, 0.46), life: R(1.8, 2.4), shape: k % 6 === 0 ? 1 : 0 }); }
+            } else { // 둥근 국화 (big 이면 크고 오래)
+              const big = kind === 'big', N = big ? 180 : 110;
+              for (let k = 0; k < N; k++) { const th = Math.random() * 6.28, ph = Math.acos(R(-1, 1)), sp = big ? R(9, 11) : R(6.5, 8.5);
+                this.g.spawn({ x: bx, y: by, z: bz, vx: Math.sin(ph) * Math.cos(th) * sp, vy: Math.cos(ph) * sp, vz: Math.sin(ph) * Math.sin(th) * sp * 0.6, grav: 2.2, drag: 1.0, color: k % 4 ? col : col2, size: R(0.36, 0.5), life: big ? R(2.6, 3.4) : R(1.8, 2.4), shape: k % 9 === 0 ? 1 : 0 }); }
+            }
+          };
+          e.queue = e.queue || [];
+          if (e.t < 9 && e.wacc > 0.9) { // 쏘아 올리기 (꼬리) → 0.9초 뒤 터짐
+            e.wacc = 0; e.k = (e.k || 0) + 1;
+            const kind = ['round', 'heart', 'round', 'star', 'round', 'heart', 'star', 'round', 'heart', 'star'][e.k % 10];
+            const bx = c.x + R(-14, 14), by = R(17, 23), bz = c.z - R(1, 6); // 무대 지붕 바로 위 (객석 눈높이 화면에 들어오게)
+            const col = tmp.setHSL(Math.random(), 1, 0.62).clone().multiplyScalar(2.5);
+            for (let k = 0; k < 12; k++) this.g.spawn({ x: bx, y: 2, z: bz, vx: 0, vy: (by - 2) / 0.9 + 4.4 * 0.9, vz: 0, grav: 9, color: col.clone().lerp(WHITE, 0.6), size: 0.16, life: 0.9 - k * 0.01 });
+            e.queue.push({ at: e.t + 0.9, kind: kind === 'heart' && Math.random() < 0.2 ? 'round' : kind, bx, by, bz, col });
+          }
+          if (e.t > 9.4 && !e.fin) { e.fin = true; [-11, 0, 11].forEach((dx, i) => e.queue.push({ at: e.t + 0.3 * i, kind: 'big', bx: c.x + dx, by: 21 + i, bz: c.z - 4, col: tmp.setHSL([0.08, 0.95, 0.13][i], 1, 0.62).clone().multiplyScalar(2.6) })); }
+          for (const q of e.queue) { if (q.done || e.t < q.at) continue; q.done = true; shot(q.kind, q.bx, q.by, q.bz, q.col); }
+          break;
+        }
+        case 'festrain': { // 🎊 ✦ 콘페티 파티 (v1.25): c = 객석 가운데. 객석 전체(50 × 40m) 위로 색종이 · 리본이 쏟아진다
+          if (e.t < e.dur - 3) {
+            for (let i = rate(140); i > 0; i--) {
+              tmp.setHSL([0.95, 0.12, 0.55, 0.78, 0.33][i % 5] + R(-0.03, 0.03), 0.9, 0.62).multiplyScalar(1.6);
+              this.g.spawn({ x: c.x + R(-26, 26), y: R(14, 18), z: c.z + R(-20, 20), vx: R(-0.8, 0.8), vy: R(-2.2, -1.4), vz: R(-0.8, 0.8), grav: 0.2, drag: 0.5, color: tmp, size: R(0.2, 0.32), life: R(6, 8), shape: i % 3 ? 5 : 1, spin: R(-6, 6) });
             }
           }
           break;

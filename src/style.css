@@ -1029,6 +1029,8 @@ body.touch.seated .seat-btns .pill small { opacity: .8; }
 @media (orientation: portrait) {
   body.touch.seated .seat-btns { bottom: calc(130px + env(safe-area-inset-bottom)); }
 }
+/* 🍢 음식을 들고 앉아 있으면 (v1.26): 먹기 버튼(일어나기 위) 자리를 비우고 그 위로 쌓는다 — 장작 추가 버튼과 겹치던 문제 */
+body.touch.seated.eating .seat-btns { bottom: calc(204px + env(safe-area-inset-bottom)); }
 .music-btn.off { cursor: pointer; } /* 누르면 설명 알림 */
 /* 키보드가 떠 있으면 팝업(곡 고르기 · 방명록 등)을 키보드 위 보이는 영역 안에 맞춘다 (닫기 버튼이 키보드에 가리지 않게) */
 body.kb-open .overlay { top: var(--vvt, 0px); bottom: auto; height: var(--vvh, 100%); }
@@ -1078,7 +1080,7 @@ body.touch .emote-pop { font-size: 26px; }
 /* PC: 채팅 입력창 왼쪽 😊 버튼 → 위로 열리는 패널 */
 .emote-btn { flex: none; width: 42px; border-radius: 14px; border: 2px solid rgba(241, 223, 186, .5); background: rgba(255, 248, 232, .18); font-size: 19px; line-height: 1; cursor: pointer; backdrop-filter: blur(4px); }
 .emote-btn:hover, .emote-btn.on { background: rgba(255, 248, 232, .45); }
-.emote-panel { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 8px; margin-bottom: 8px; background: rgba(255, 248, 232, .95); border-radius: 18px; box-shadow: var(--shadow); pointer-events: auto; }
+.emote-panel { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 8px; margin-bottom: 8px; background: rgba(255, 248, 232, .95); border-radius: 18px; box-shadow: var(--shadow); pointer-events: auto; }
 .emote-panel.hidden { display: none; }
 .emote-item { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 2px 6px; border: 0; border-radius: 12px; background: transparent; color: var(--brown); font: inherit; cursor: pointer; }
 .emote-item span { font-size: 25px; line-height: 1; }
@@ -1453,3 +1455,71 @@ body.in-arena #mapPanel, body.in-arena #radar, body.in-arena #mapToggle { displa
    (짧은 알림은 글자만큼, 긴 알림은 80% 까지 넓게 한두 줄로. 두 줄이 되면 알약 대신 둥근 상자) */
 body.touch #toasts { left: 10vw; right: 10vw; transform: none; max-width: none; }
 body.touch .toast { max-width: 100%; box-sizing: border-box; border-radius: 18px; padding: 9px 16px; line-height: 1.45; }
+
+/* 🍢 먹기 버튼 (v1.25): 음식을 들었을 때만. 휴대폰은 행동 버튼 위, PC 는 오른쪽 아래. 둘레 고리가 다음 입까지 차오른다 */
+#eatBtn {
+  position: fixed; right: calc(30px + env(safe-area-inset-right)); bottom: calc(30px + env(safe-area-inset-bottom)); z-index: 6;
+  width: 72px; height: 72px; border-radius: 50%; border: 3px solid #fff3dc; padding: 0; font: inherit; cursor: pointer;
+  background: radial-gradient(circle at 35% 30%, #fff6e6, #f4d9ae); box-shadow: 0 4px 0 #c9a06c, 0 8px 18px rgba(0,0,0,.35);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; touch-action: none; -webkit-tap-highlight-color: transparent;
+  animation: pop .25s cubic-bezier(.2, 1.6, .4, 1);
+}
+#eatBtn.hidden { display: none; }
+#eatBtn:active { transform: translateY(3px) scale(.95); box-shadow: 0 1px 0 #c9a06c, 0 5px 12px rgba(0,0,0,.35); }
+#eatBtn .eat-ring { position: absolute; inset: -6px; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(#ff8a3c calc(var(--cd, 1) * 360deg), rgba(255, 243, 220, .35) 0);
+  -webkit-mask: radial-gradient(circle, transparent 58%, #000 60%); mask: radial-gradient(circle, transparent 58%, #000 60%); }
+#eatBtn .eat-ico { font-size: 32px; line-height: 1; }
+#eatBtn .eat-left { font-size: 11px; color: #7a4a22; margin-top: 2px; white-space: nowrap; }
+#eatBtn.cool .eat-ico { filter: grayscale(.5) opacity(.6); }
+body.touch #eatBtn { right: calc(26px + env(safe-area-inset-right)); bottom: calc(124px + env(safe-area-inset-bottom)); width: 66px; height: 66px; }
+body.touch #eatBtn .eat-ico { font-size: 28px; }
+#eatBtn .eat-ico svg { width: 40px; height: 40px; display: block; }
+body.touch #eatBtn .eat-ico svg { width: 36px; height: 36px; }
+#eatBtn { transition: right .25s ease, bottom .25s ease; }
+/* 1인칭 먹을 때 자막 (v1.26) */
+.eat-line { position: fixed; left: 50%; bottom: 26%; transform: translateX(-50%); z-index: 6; pointer-events: none; opacity: 0;
+  display: flex; align-items: center; gap: 8px; max-width: min(86vw, 520px); padding: 8px 16px 8px 10px; border-radius: 999px;
+  background: rgba(40, 26, 18, .55); color: #fff6e6; font-size: 15px; line-height: 1.35; box-shadow: 0 6px 18px rgba(0,0,0,.3);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.eat-line i { flex: none; width: 30px; height: 30px; }
+.eat-line i svg { width: 100%; height: 100%; display: block; }
+.eat-line.on { animation: eatLine 3.6s ease-out forwards; }
+@keyframes eatLine { 0% { opacity: 0; transform: translate(-50%, 10px); } 10% { opacity: 1; transform: translate(-50%, 0); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -6px); } }
+body.touch .eat-line { font-size: 13.5px; bottom: 30%; }
+
+/* 💱 환전소 패널 (v1.25): 화면 왼쪽. 장작 수를 직접 넣고 「환전하기」 */
+.ex-panel {
+  position: fixed; z-index: 8; left: calc(16px + env(safe-area-inset-left)); top: 50%; transform: translateY(-50%);
+  width: min(300px, calc(100vw - 32px)); box-sizing: border-box;
+  background: rgba(255, 248, 232, .97); border: 3px solid #f1dfba; border-radius: 20px; box-shadow: var(--shadow);
+  padding: 14px 16px; color: var(--brown); animation: pop .25s cubic-bezier(.2, 1.4, .4, 1);
+}
+.ex-panel.hidden { display: none; }
+.ex-head { font-size: 18px; }
+.ex-say { font-size: 13.5px; color: var(--brown-2); line-height: 1.5; margin: 4px 0 10px; min-height: 20px; }
+.ex-have { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ex-have > div { background: var(--cream-2); border-radius: 14px; padding: 8px; text-align: center; display: grid; gap: 2px; }
+.ex-have span { font-size: 12.5px; color: var(--brown-2); }
+.ex-have b { font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.ex-have b.bump { animation: storeBump .35s ease; }
+.ex-label { display: block; font-size: 14px; margin: 12px 0 6px; }
+.ex-label small { font-size: 12px; color: var(--brown-2); }
+.ex-input-row { display: grid; grid-template-columns: 44px 1fr 44px auto; gap: 6px; align-items: center; }
+.ex-input-row .btn { padding: 8px 0; min-width: 0; font-size: 15px; }
+.ex-input-row .ex-max { padding: 8px 10px; }
+#exInput {
+  width: 100%; box-sizing: border-box; text-align: center; font: inherit; font-size: 20px; color: var(--brown);
+  border: 2px solid #f1dfba; border-radius: 12px; padding: 6px 4px; background: white; font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield; appearance: textfield;
+}
+#exInput::-webkit-outer-spin-button, #exInput::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+#exInput:focus { outline: none; border-color: var(--orange, #e0761c); }
+.ex-preview { font-size: 14px; line-height: 1.5; margin: 10px 0 2px; min-height: 42px; }
+.ex-preview b { color: var(--orange-2); font-weight: normal; }
+.ex-preview .warn { color: #c0503a; }
+.ex-btns { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 8px; }
+.ex-btns .btn:disabled { opacity: .45; }
+.ex-btns #exClose { white-space: nowrap; padding-left: 18px; padding-right: 18px; }
+/* 모바일: 조이스틱(왼쪽 아래)과 겹치지 않게 위쪽에 */
+body.touch .ex-panel { top: calc(112px + env(safe-area-inset-top)); transform: none; width: min(290px, calc(100vw - 32px)); }

@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
   CFG, FIRES, seatsOf, STUMPS, EMOTES, LOUNGE_SEATS, NPC, KEEPER, QUESTS, LEGEND_POWDERS, SHOP_LEGENDS, legendPowder, BOUNDS, SPAWN, RANGE, LOOKS, seatPos, randomPowder,
-  TENTS, tentAt, tentLocal, kstDay, EGG, ARENA, BALLOON, balloonState, basketSlot, rideOf, inArena,
+  TENTS, tentAt, tentLocal, kstDay, EGG, ARENA, BALLOON, balloonState, basketSlot, rideOf, inArena, clampArena, FOODS, FOOD_SHOPS, EXCHANGE,
 } from '../shared/config.js';
 import * as arena from './arena.js';
 import * as guestbook from './guestbook.js';
@@ -142,19 +142,19 @@ const pitOwnerKey = new Map(); // pitId -> pid (공개되지 않음)
 const sign = (pid, data) => crypto.createHmac('sha256', SAVE_SECRET).update(`${pid}|${data}`).digest('base64url');
 
 function snapshotOf(p) {
-  return { wood: p.wood, stored: p.stored, chops: p.chops, powders: p.powders, quest: p.quest, coins: p.coins, coinDay: p.coinDay, shareDay: p.shareDay, eggDay: p.eggDay || '', resDay: p.resDay || '', resMet: p.resMet || [] };
+  return { wood: p.wood, stored: p.stored, chops: p.chops, powders: p.powders, quest: p.quest, coins: p.coins, coinDay: p.coinDay, shareDay: p.shareDay, eggDay: p.eggDay || '', resDay: p.resDay || '', resMet: p.resMet || [], food: p.food || null };
 }
 // 차단용 공개 표식: 기기 식별값(pid)에서 만든 짧은 값. pid 자체는 드러나지 않고, 다시 접속해도 같은 값이라 차단이 이어진다
 const tagOf = (pid) => (pid ? crypto.createHmac('sha256', SAVE_SECRET).update(`tag|${pid}`).digest('base64url').slice(0, 12) : null);
 
 // ---------------------------------------------------------------- 코인
-// 매일 00시(한국 시간)에 30개로 다시 맞춘다. 💌 공유 보너스는 하루 한 번
+// 매일 00시(한국 시간) 용돈: 5개보다 적으면 5개로 채운다 (v1.25: 모아 둔 코인은 그대로 — 장작을 환전해 모은 코인이 사라지지 않게). 💌 공유 보너스는 하루 한 번
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 function refreshCoins(p) {
   const today = kstDay();
   if (p.coinDay === today) return false;
   p.coinDay = today;
-  p.coins = CFG.DAILY_COINS;
+  p.coins = Math.min(CFG.MAX_COINS, Math.max(p.coins | 0, CFG.DAILY_COINS));
   return true;
 }
 function remember(p) {
@@ -177,7 +177,9 @@ function validSnapshot(s) {
   // 주민 도장: 오늘 만난 주민 id (예전 백업에는 없어서 빈 목록)
   const resDay = typeof s.resDay === 'string' && DAY.test(s.resDay) ? s.resDay : '';
   const resMet = Array.isArray(s.resMet) ? [...new Set(s.resMet.filter((id) => RESIDENTS.some((r) => r.id === id)))] : [];
-  return { wood, stored, chops, powders, quest: validQuest(s.quest), coins, coinDay, shareDay, eggDay, resDay, resMet };
+  // 🍢 손에 든 음식 (v1.25): 새로고침해도 먹던 걸 그대로
+  const food = s.food && FOODS[s.food.id] ? { id: s.food.id, left: Math.max(1, Math.min(FOODS[s.food.id].bites, s.food.left | 0)) } : null;
+  return { wood, stored, chops, powders, quest: validQuest(s.quest), coins, coinDay, shareDay, eggDay, resDay, resMet, food };
 }
 // 루미의 부탁 진행 상태: i 몇 번째 부탁, p 진행 수, done 마쳤는지(루미에게 받으러 가기 전), lap 몇 바퀴째, met 루미를 만난 적 있는지
 function validQuest(q) {
@@ -226,7 +228,7 @@ setInterval(() => {
 }, 3600 * 1000);
 
 function publicPlayer(p) {
-  return { id: p.id, name: p.name, look: p.look, x: p.x, z: p.z, ry: p.ry, anim: p.anim, carry: p.wood, tag: p.tag, ride: p.ride ?? null };
+  return { id: p.id, name: p.name, look: p.look, x: p.x, z: p.z, ry: p.ry, anim: p.anim, carry: p.wood, tag: p.tag, ride: p.ride ?? null, food: p.food || null };
 }
 
 // ---------------------------------------------------------------- 🎈 열기구 (캠핑장 ↔ 아레나)
@@ -235,6 +237,7 @@ function publicPlayer(p) {
 const riders = Array.from({ length: BALLOON.fleet }, () => Array(BALLOON.cap).fill(null)); // 열기구마다 · 자리마다 player id
 const zoneBounds = (p) => (p.zone === 'arena' ? ARENA.bounds : BOUNDS);
 function clampZone(p) {
+  if (p.zone === 'arena') { clampArena(p); return; } // 🕺 무대 · 계단 · 옆 통로까지 (v1.24)
   const b = zoneBounds(p);
   p.x = Math.min(b.maxX, Math.max(b.minX, p.x));
   p.z = Math.min(b.maxZ, Math.max(b.minZ, p.z));
@@ -254,6 +257,7 @@ function unride(p, land) {
   broadcast({ t: 'ride', id: p.id, slot: null, x: p.x, z: p.z, zone: p.zone });
 }
 const balloonWas = Array(BALLOON.fleet).fill(null);
+let festLast = 0, festCombo = 0; // ✦ 페스티벌 가루 콤보 (30초 안에 이어 뿌리기)
 function balloonTick(now) {
   for (let k = 0; k < BALLOON.fleet; k++) {
     const b = balloonState(now, k);
@@ -477,7 +481,7 @@ function handle(ws, ctx, m) {
       anim: 'idle', seat: null, ly: null, lp: 0, // ly · lp: 보는 방향(월드 기준 좌우 · 위아래). 다른 사람 화면에서 고개를 돌리는 데 쓴다
       wood: saved?.wood ?? 0, stored: saved?.stored ?? 0, chops: saved?.chops ?? 0, powders: saved?.powders ?? [], quest: saved?.quest ?? validQuest(null),
       coins: saved?.coins ?? 0, coinDay: saved?.coinDay ?? '', shareDay: saved?.shareDay ?? '', eggDay: saved?.eggDay ?? '',
-      resDay: saved?.resDay ?? '', resMet: saved?.resMet ?? [],
+      resDay: saved?.resDay ?? '', resMet: saved?.resMet ?? [], food: saved?.food ?? null,
       tag: tagOf(pid), tent: null,
       lastChop: 0, lastChat: 0, joinedAt: Date.now(),
     };
@@ -601,7 +605,7 @@ function handle(ws, ctx, m) {
       if (!['stargaze', 'share'].includes(m.ev) || now - (me.lastQuestEv || 0) < 2000) return;
       me.lastQuestEv = now;
       bump(me, m.ev);
-      // 💌 공유 보너스: 하루 한 번 +10 코인
+      // 💌 공유 보너스: 하루 한 번 +5 코인
       if (m.ev === 'share') {
         refreshCoins(me);
         const today = kstDay();
@@ -788,7 +792,10 @@ function handle(ws, ctx, m) {
       if (!powder) return;
       if (powder.effect === 'festival' && pitDef.get(pit.id)?.kind !== 'arena') { send(ws, { t: 'toast', text: '✦ 페스티벌 가루는 불멍 아레나 객석 모닥불에서만 뿌릴 수 있어요 🎤' }); return; }
       me.powders.splice(idx, 1);
-      broadcast({ t: 'fx', pit: pit.id, powder, by: me.id, name: me.name });
+      if (powder.effect === 'festival') { // ✦ 페스티벌 쇼 (v1.25): 4가지 중 하나 (모두 같은 쇼를 본다) · 30초 안에 또 뿌리면 콤보
+        festCombo = now - festLast < 30000 ? festCombo + 1 : 1; festLast = now;
+        broadcast({ t: 'fx', pit: pit.id, powder, by: me.id, name: me.name, show: (Math.random() * 4) | 0, combo: festCombo });
+      } else broadcast({ t: 'fx', pit: pit.id, powder, by: me.id, name: me.name });
       send(ws, inv(me));
       break;
     }
@@ -910,17 +917,58 @@ function handle(ws, ctx, m) {
       unride(me, me.zone);
       break;
     }
-    case 'festBuy': { // 🎤 아레나 부스: 장작 10개 → ✦ 페스티벌 가루
+    case 'festBuy': { // 🎤 아레나 부스: 🪙5 → ✦ 페스티벌 가루 (v1.25: 장작 → 코인)
       if (me.zone !== 'arena' || dist(me, ARENA.booth.x, ARENA.booth.z) > RANGE.npc + 2) return;
       if (now - (me.lastBuy || 0) < 400) return;
       me.lastBuy = now;
-      if (me.wood < CFG.FESTIVAL_PRICE) { send(ws, { t: 'festFail', reason: 'wood' }); return; }
+      refreshCoins(me);
+      if (me.coins < CFG.FESTIVAL_PRICE) { send(ws, { t: 'festFail', reason: 'coins' }); return; }
       if (me.powders.length >= CFG.MAX_POWDERS) { send(ws, { t: 'festFail', reason: 'full' }); return; }
-      me.wood -= CFG.FESTIVAL_PRICE;
+      me.coins -= CFG.FESTIVAL_PRICE;
       const powder = legendPowder('festival');
       me.powders.push(powder);
       send(ws, { t: 'festBought', powder });
       send(ws, inv(me));
+      break;
+    }
+    case 'exchange': { // 💱 환전 (v1.25): 사용자가 넣은 장작 수만큼 5개 단위로 코인으로 (한도 없음, 최대 보유량까지만)
+      const ex = EXCHANGE[me.zone];
+      if (!ex || me.ride != null || dist(me, ex.x, ex.z) > RANGE.npc + 2) return;
+      if (now - (me.lastEx || 0) < 600) return;
+      me.lastEx = now;
+      refreshCoins(me);
+      // 바꿀 장작 수는 사용자가 직접 넣는다 (m.wood · 5개 단위로 내림). 없으면 예전처럼 전부
+      const want = Number.isFinite(m.wood) ? Math.max(0, Math.floor(m.wood)) : me.wood;
+      const n = Math.min(Math.floor(Math.min(want, me.wood) / CFG.EXCHANGE_WOOD), CFG.MAX_COINS - me.coins);
+      if (n < 1) { send(ws, { t: 'exchanged', n: 0, reason: me.coins >= CFG.MAX_COINS ? 'full' : 'wood' }); return; }
+      me.wood -= n * CFG.EXCHANGE_WOOD; me.coins += n;
+      send(ws, { t: 'exchanged', n, wood: n * CFG.EXCHANGE_WOOD });
+      send(ws, inv(me));
+      break;
+    }
+    case 'foodBuy': { // 🍢 푸드코트 (v1.25): 가게 앞에서 E 한 번 → 코인이 빠지고 손에 든다 (한 번에 하나)
+      const shop = FOOD_SHOPS.find((q) => q.id === m.shop), F = shop && FOODS[shop.id];
+      if (!F || me.zone !== 'arena' || me.ride != null || dist(me, shop.buy.x, shop.buy.z) > 3.4) return;
+      if (now - (me.lastBuy || 0) < 400) return;
+      me.lastBuy = now;
+      refreshCoins(me);
+      if (me.food) { send(ws, { t: 'foodFail', reason: 'holding' }); return; }
+      if (me.coins < F.price) { send(ws, { t: 'foodFail', reason: 'coins', price: F.price }); return; }
+      me.coins -= F.price;
+      me.food = { id: shop.id, left: F.bites };
+      broadcast({ t: 'food', id: me.id, food: me.food, buy: true });
+      send(ws, inv(me));
+      break;
+    }
+    case 'foodBite': { // 한 입 (비쌀수록 여러 입)
+      if (!me.food || now - (me.lastBite || 0) < CFG.FOOD_BITE_MS - 400) return;
+      me.lastBite = now;
+      me.food.left -= 1;
+      const done = me.food.left <= 0;
+      const id = me.food.id;
+      if (done) me.food = null;
+      broadcast({ t: 'food', id: me.id, food: me.food, bite: id, done });
+      remember(me);
       break;
     }
     case 'arenaOpen': { // 🎤 무대 신청 부스: 타임테이블 + 내 신청

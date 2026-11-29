@@ -65,4 +65,25 @@ export const PALETTE = {
     navy: '#2f4a7a',
     berry: '#a8427a',
   },
+  food: { // 🍢 아레나 푸드코트 (v1.24)
+    tarp: '#e0662f',     // 포장마차 주황 천막
+    tarpRed: '#c9423a',  // 닭꼬치 천막
+    tarpPink: '#f07fa8', // 솜사탕 천막
+    tarpGreen: '#3f8f5a',// 피자 트럭 · 초록 천막
+    coffee: '#6b4a35',   // 커피 트럭
+    steel: '#b9bcc4',    // 스테인리스 매대
+    steelDark: '#6f737d',// 철판 · 솥
+    glass: '#9fd3e6',    // 트럭 앞유리
+    inside: '#2a2026',   // 트럭 창 안쪽 (어둑한 주방)
+    tire: '#1d1b22',     // 바퀴
+    sauce: '#c8321f',    // 떡볶이 국물
+    fish: '#d9973f',     // 붕어빵 · 구운 빵 · 회오리 감자
+    goguma: '#7a3b4a',   // 군고구마 껍질
+    cottonPink: '#ffc2e2', cottonBlue: '#bfe3ff', // 솜사탕
+    lantern: '#ff5a3c',  // 포장마차 빨간 등 (빛나는 재질)
+    ember: '#ff7a2e',    // 숯불 (빛나는 재질)
+    stool: '#d8343a',    // 빨간 플라스틱 의자
+    lemon: '#f4d23e',    // 레몬
+    binGreen: '#3f8f5a', binBlue: '#3d7fc4', binGray: '#5d6270', // 분리수거함
+  },
 };

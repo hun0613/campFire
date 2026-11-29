@@ -47,11 +47,11 @@ export const THEMES = {
   },
   // 이벤트 테마: 날씨로는 바뀌지 않고 관리실에서 고를 때만
   christmas: {
-    id: 'christmas', name: '크리스마스 캠핑장', icon: '🎄', desc: '이벤트. 눈 내리는 밤, 광장 큰 트리, 나무마다 색색 전구, 산타 모자', event: true,
+    id: 'christmas', name: '크리스마스 캠핑장', icon: '🎄', desc: '이벤트. 눈 쌓인 밤(눈은 내리지 않음), 광장 큰 트리, 나무마다 색색 전구, 산타 모자, 아레나 크리스마스 대기 음악', event: true,
     sky: { top: '#0b1230', mid: '#1f2a52', bottom: '#3e4a72', stars: 0, moon: 0, milky: 0 },
     fog: { color: '#262f52', near: 30, far: 125 },
     light: { hemi: 1.3, ambient: 1.5, moon: 0.7 },
-    precip: 'snow',
+    precip: null,          // 눈은 내리지 않고 쌓인 눈만 (v1.26 요청)
     ground: 'snow',
     outfit: 'santa',
     decor: 'christmas',   // 광장 트리 · 나무 전구 · 텐트 전구 줄 · 리스

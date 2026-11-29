@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { toon } from './toon.js';
 import { makeHalf, makeLog } from './woodcut.js';
+import { makeFood } from './foodModels.js';
 
 const G = {
   head: new THREE.SphereGeometry(0.42, 28, 20),
@@ -63,7 +64,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // 고개 돌리기: 상체와 머리가 함께 돌아 정면에서 좌우 LOOK_MAX 까지 (머리 75% · 상체 25%)
 const JUMP_T = 0.62, JUMP_H = 0.85; // 점프 시간 · 높이(m)
-const EMOTE_ACTS = new Set(['wave', 'hop', 'laugh', 'love', 'clap', 'wow', 'sad', 'sleepy']);
+const EMOTE_ACTS = new Set(['wave', 'hop', 'laugh', 'love', 'clap', 'wow', 'sad', 'sleepy', 'dance']);
 const WORK_ACTS = new Set(['chop', 'place', 'gather', 'throw', 'light']); // 하던 일을 보는 동작
 const LOOK_MAX = 1.4; // 약 80°
 const LOOK_SPEED = 13; // 고개가 보는 방향을 따라가는 빠르기 (클수록 재빠름)
@@ -200,6 +201,10 @@ export class Character {
       this.carryPieces.push(h);
     }
     this.body.add(this.carry);
+    // 🎒 장작 더미는 끈으로 묶어 등에 멘다 (v1.26: 음식을 들 때만이 아니라 늘 — 두 손이 자유롭게). 어깨끈 둘
+    this.carryBack = new THREE.Vector3(0, 0.62, -0.42);
+    this.straps = [-1, 1].map((sx) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.62, 0.5), toon('#7a4a2b')); m.position.set(sx * 0.15, 0.62, -0.05); m.visible = false; this.body.add(m); return m; });
+    this.food = null; this.foodId = null;
     this.carryN = 0;
     this.carryPending = 0;
     this.carryBounce = 0;
@@ -367,7 +372,7 @@ export class Character {
 
   /** 'chop' | 'throw' | 'wave' 같은 단발 동작 */
   play(name, opts = {}) {
-    const dur = { chop: 0.62, throw: 0.55, wave: 1.2, light: 0.7, place: 1.0, gather: 0.6, hop: 0.9, laugh: 1.5, love: 1.6, clap: 1.4, wow: 1.0, sad: 2.0, sleepy: 2.2 }[name] || 0.5;
+    const dur = { chop: 0.62, throw: 0.55, wave: 1.2, light: 0.7, place: 1.0, gather: 0.6, hop: 0.9, laugh: 1.5, love: 1.6, clap: 1.4, wow: 1.0, sad: 2.0, sleepy: 2.2, dance: 45, eat: 1.6 }[name] || 0.5; // 🕺 춤: 걷거나 다른 감정을 누르면 멈춘다
     this.action = { name, t: 0, dur, impact: opts.onImpact, done: opts.onDone, hit: false };
     if (name === 'chop') this.axe.visible = true;
   }
@@ -383,7 +388,7 @@ export class Character {
     el.classList.add('on');
     clearTimeout(this._emoteT);
     this._emoteT = setTimeout(() => el.classList.remove('on'), 2700);
-    const anim = { wave: 'wave', happy: 'hop', laugh: 'laugh', love: 'love', clap: 'clap', wow: 'wow', sad: 'sad', sleepy: 'sleepy' }[id];
+    const anim = { wave: 'wave', happy: 'hop', laugh: 'laugh', love: 'love', clap: 'clap', wow: 'wow', sad: 'sad', sleepy: 'sleepy', dance: 'dance' }[id];
     if (anim && (!this.action || EMOTE_ACTS.has(this.action.name))) this.play(anim);
   }
 
@@ -405,6 +410,18 @@ export class Character {
   }
 
   /** 가진 장작 수 → 품의 더미 (날아오는 중인 조각은 도착하면 보인다) */
+  /** 🍢 손에 든 음식 (v1.25): id 없으면 빈손. left / total 로 줄어든 모습 */
+  setFood(id, left = 0, total = 1) {
+    if (this.foodId !== id) {
+      if (this.food) { this.arms[1].remove(this.food.group); this.food.group.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); }
+      this.food = null; this.foodId = id || null;
+      if (id) { this.food = makeFood(id); this.food.group.position.set(0, -0.36, 0.07); this.food.group.scale.setScalar(1.5); this.arms[1].add(this.food.group); }
+    }
+    this.food?.set(Math.max(0, Math.min(1, left / Math.max(1, total))));
+  }
+  /** 한 입 (먹는 몸짓) */
+  eat() { if (!this.action || EMOTE_ACTS.has(this.action.name)) this.play('eat'); }
+
   setCarry(n) {
     this.carryN = n;
     this.#showCarry();
@@ -433,7 +450,7 @@ export class Character {
     if (on) {
       const p = this.root.localToWorld(new THREE.Vector3(0.62, 0, -0.25));
       this.root.parent.add(this.carry);
-      this.carry.position.set(p.x, 0.07, p.z);
+      this.carry.position.set(p.x, p.y + 0.07, p.z); // (무대 위 · 언덕 위에서도 발밑에)
       this.carry.rotation.set(0, this.root.rotation.y + 0.4, 0);
     } else {
       this.body.add(this.carry);
@@ -454,6 +471,8 @@ export class Character {
     let lean = 0;
     let headTilt = 0;
     let nod = 0; // 고개 끄덕임 (+ 아래 · - 위). 감정 표현에서 쓴다
+    let twist = 0; // 🕺 허리 비틀기 (춤)
+    if (this.action?.name === 'dance' && (this.anim === 'walk' || this.anim === 'run')) this.action = null; // 걸으면 춤을 멈춘다
 
     // 기본 포즈
     let aL = 0, aR = 0, lL = 0, lR = 0, zL = -0.18, zR = 0.18;
@@ -490,12 +509,8 @@ export class Character {
       headTilt = Math.sin(this.time * 0.7) * 0.04;
     }
 
-    // 장작을 안고 있으면 두 팔로 더미를 받친다 (걸을 때도 팔을 흔들지 않음)
-    const holding = this.carry.visible && !this.stashed;
-    if (holding && (this.anim === 'idle' || this.anim === 'walk' || this.anim === 'run')) {
-      aL = aR = -1.05; zL = 0.42; zR = -0.42;
-      lean = Math.max(lean, 0.02) - 0.04;
-    }
+    // 🎒 장작을 메고 있으면 등 짐 무게만큼 몸을 살짝 앞으로 (팔은 자유롭게 흔든다, v1.26)
+    if (this.carry.visible && !this.stashed && (this.anim === 'idle' || this.anim === 'walk' || this.anim === 'run')) lean = Math.max(lean, 0.02) + 0.03;
 
     // 주민(NPC)마다 다른 몸짓: 낚시 · 그림 · 사진 찍기 등 (src/residents.js). 기본 자세 위에 필요한 값만 덮어쓴다
     if (this.poseFn) {
@@ -509,6 +524,7 @@ export class Character {
       }
     }
 
+    if (this.food && (this.anim === 'idle' || this.anim === 'walk' || this.anim === 'run' || this.anim === 'sit')) { aR = -0.75; zR = 0.05; } // 🍢 음식을 앞으로 들고
     // 단발 동작
     const A = this.action;
     if (A) {
@@ -528,6 +544,12 @@ export class Character {
         aR = r;
         if (this.anim === 'sit') lean = 0.1;
         if (!A.hit && p >= 0.55) { A.hit = true; A.impact?.(); }
+      } else if (A.name === 'eat') { // 🍢 한 입: 음식을 입으로 가져가 냠냠 두 번 → 내린다
+        const up = p < 0.25 ? easeOut(p / 0.25) : p < 0.75 ? 1 : 1 - easeIn((p - 0.75) / 0.25);
+        aR = lerp(-0.75, -1.25, up); zR = lerp(0.05, -0.4, up); // 손은 가슴 앞, 기울인 음식 끝이 입 앞에 오게
+        nod = 0.12 * up + Math.max(0, Math.sin(A.t * 16)) * 0.08 * (p > 0.25 && p < 0.75 ? 1 : 0); // 고개를 숙여 한 입 냠냠
+        this.eatUp = up;
+        headTilt = Math.sin(A.t * 8) * 0.05 * up;
       } else if (A.name === 'wave') {
         if (this.waveLeft) { aL = -2.7; zL = -(0.4 + Math.sin(p * Math.PI * 6) * 0.35); } // 오른손에 뭘 든 주민(김 반장 손전등)은 왼손으로
         else { aR = -2.7; zR = 0.4 + Math.sin(p * Math.PI * 6) * 0.35; }
@@ -553,7 +575,25 @@ export class Character {
       } else if (EMOTE_ACTS.has(A.name) && A.name !== 'wave') {
         const seat = this.anim === 'sit' || this.anim === 'guitar'; // 앉아 있으면 뛰지 않고 상체로만
         const T = A.t;
-        if (A.name === 'hop') { // 좋아요: 깡충깡충 두 번, 팔을 살짝 벌리고
+        if (A.name === 'dance') { // 🕺 춤추기: 2.1초마다 동작이 바뀐다 (스텝 · 두 손 들고 흔들기 · 디스코 · 트위스트)
+          const move = Math.floor(T / 2.1) % 4, b = T * Math.PI * 2 * 2; // 1초에 두 박자
+          const bounce = Math.abs(Math.sin(b / 2));
+          if (move === 0) {
+            bodyY += bounce * (seat ? 0.03 : 0.1); if (!seat) { lL = Math.sin(b / 2) * 0.45; lR = -lL; }
+            aL = aR = -1.0 + Math.sin(b) * 0.45; zL = -0.45; zR = 0.45; headTilt = Math.sin(b / 2) * 0.15;
+          } else if (move === 1) {
+            const sw = Math.sin(b / 4);
+            zL = -2.5 + sw * 0.35; zR = 2.5 + sw * 0.35; aL = aR = -0.3; headTilt = sw * 0.2; twist = sw * 0.35;
+            bodyY += bounce * (seat ? 0.02 : 0.05);
+          } else if (move === 2) {
+            const up = Math.sin(b / 2) > 0;
+            aR = -0.5; zR = up ? 2.5 : -0.2; aL = 0.25; zL = -0.75; nod = up ? -0.15 : 0.1; headTilt = up ? -0.12 : 0.12;
+            bodyY += bounce * (seat ? 0.02 : 0.07); twist = up ? 0.2 : -0.2;
+          } else {
+            twist = Math.sin(b / 2) * 0.6; aL = aR = -1.35; zL = 0.35; zR = -0.35;
+            if (!seat) { lL = lR = -0.25; bodyY -= 0.05 - bounce * 0.05; }
+          }
+        } else if (A.name === 'hop') { // 좋아요: 깡충깡충 두 번, 팔을 살짝 벌리고
           bodyY += Math.abs(Math.sin(p * Math.PI * 2)) * (seat ? 0.05 : 0.18);
           zL = -0.55; zR = 0.55; aL = aR = -0.35;
         } else if (A.name === 'laugh') { // 웃겨요: 배를 잡고 뒤로 젖히며 들썩
@@ -601,10 +641,15 @@ export class Character {
 
     this.guitar.visible = this.anim === 'guitar' && !A;
     // 장작 더미: 패거나 앉아 있으면 바닥에 내려 두고, 걸으면 다시 안는다 (천천히 품으로)
-    const busyHere = (A && (A.name === 'chop' || A.name === 'place' || A.name === 'gather')) || this.anim === 'sit' || this.anim === 'guitar';
+    const busyHere = (A && (A.name === 'chop' || A.name === 'place' || A.name === 'gather' || A.name === 'dance')) || this.anim === 'sit' || this.anim === 'guitar'; // 🕺 춤출 땐 장작을 내려놓는다
     if (busyHere) this.#stash(true);
     else if (this.stashed && (this.anim === 'walk' || this.anim === 'run')) this.#stash(false);
-    if (!this.stashed) this.carry.position.lerp(this.carryHome, Math.min(1, dt * 10));
+    if (!this.stashed) {
+      const back = true; // 🎒 늘 등에 (v1.26)
+      this.carry.position.lerp(back ? this.carryBack : this.carryHome, Math.min(1, dt * 10));
+      this.carry.rotation.x = lerp(this.carry.rotation.x, back ? 0.18 : 0, Math.min(1, dt * 10));
+      const sv = back && this.carry.visible; for (const m of this.straps) m.visible = sv;
+    } else for (const m of this.straps) m.visible = false;
     this.carryBounce = Math.max(0, this.carryBounce - dt * 5);
     const cb = this.carryBounce;
     this.carry.scale.set(1 + cb * 0.12, 1 - cb * 0.12, 1 + cb * 0.12);
@@ -623,6 +668,11 @@ export class Character {
     armR.rotation.x = lerp(armR.rotation.x, aR, ka);
     armL.rotation.z = lerp(armL.rotation.z, zL, ka);
     armR.rotation.z = lerp(armR.rotation.z, zR, ka);
+    if (this.food) { // 팔을 들어도 음식은 똑바로 · 먹을 땐 얼굴 앞으로 조금 내민다 (얼굴 속으로 파고들지 않게)
+      const up = A?.name === 'eat' ? (this.eatUp || 0) : 0;
+      this.food.group.rotation.x = -armR.rotation.x + 1.0 * up; this.food.group.rotation.z = -armR.rotation.z; // 먹을 땐 끝이 입 쪽(앞)으로 기울어 얼굴 앞에서 보인다
+      this.food.group.position.z = 0.07 + 0.12 * up;
+    }
     this.body.position.y = lerp(this.body.position.y, bodyY, k);
     this.body.rotation.x = lerp(this.body.rotation.x, lean, k);
     this.head.rotation.z = lerp(this.head.rotation.z, headTilt, k * 0.5);
@@ -631,7 +681,8 @@ export class Character {
     const want = this.#lookTarget(busyLook);
     // v1.21.1: 고개를 더 재빠르게 (6 → 13). 크게 돌릴수록 처음에 휙 돌고 끝에서 부드럽게 멈춘다
     this.turn = lerp(this.turn, want, Math.min(1, dt * LOOK_SPEED));
-    this.body.rotation.y = this.turn * 0.25;
+    this.twistNow = lerp(this.twistNow || 0, twist, k);
+    this.body.rotation.y = this.turn * 0.25 + this.twistNow;
     this.head.rotation.y = this.turn * 0.75;
     const pitch = busyLook || this.lookYaw == null ? 0 : Math.max(-0.3, Math.min(0.5, this.lookPitch));
     this.head.rotation.x = lerp(this.head.rotation.x, -pitch * 0.8 + nod, Math.min(1, dt * (nod ? 12 : LOOK_SPEED)));

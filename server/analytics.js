@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 const PROPERTY = String(process.env.GA_PROPERTY_ID || '').trim();
 const KEY = parseKey(process.env.GA_SA_KEY || '');
 const API = `https://analyticsdata.googleapis.com/v1beta/properties/${PROPERTY}`;
-const GAME_EVENTS = ['game_join', 'wood_chop', 'wood_store', 'fire_light', 'fire_sit', 'fire_stand', 'powder_use', 'guestbook_write', 'music_play', 'view_toggle', 'stargaze', 'board_open', 'quest_done', 'share', 'shop_open', 'powder_buy', 'coin_share_bonus', 'tent_enter', 'tent_sit', 'block', 'fire_feed', 'emote', 'trail_enter', 'trail_spot', 'npc_talk', 'gfx_set', 'gfx_auto', 'balloon_board', 'balloon_arrive', 'arena_timetable', 'arena_booth', 'arena_apply', 'festival_buy', 'jump']; // v1.23.1 (jump: v1.23.4): 주민 · 화질 · 열기구 · 아레나
+const GAME_EVENTS = ['game_join', 'wood_chop', 'wood_store', 'fire_light', 'fire_sit', 'fire_stand', 'powder_use', 'guestbook_write', 'music_play', 'view_toggle', 'stargaze', 'board_open', 'quest_done', 'share', 'shop_open', 'powder_buy', 'coin_share_bonus', 'tent_enter', 'tent_sit', 'block', 'fire_feed', 'emote', 'trail_enter', 'trail_spot', 'npc_talk', 'gfx_set', 'gfx_auto', 'balloon_board', 'balloon_arrive', 'arena_timetable', 'arena_booth', 'arena_apply', 'festival_buy', 'jump', 'coin_exchange', 'food_buy', 'food_eat', 'exchange_open', 'festival_show']; // v1.23.1 (환전 창 · 페스티벌 쇼: v1.26) (jump: v1.23.4 · 환전 · 음식: v1.25): 주민 · 화질 · 열기구 · 아레나
 
 function parseKey(raw) {
   const s = String(raw).trim();
@@ -130,7 +130,7 @@ export function report(range = '7d') {
   return cached(`r:${range}`, 5 * 60_000, async () => {
     const dateRanges = [{ startDate: start, endDate: 'today' }];
     const trendRange = [{ startDate: '13daysAgo', endDate: 'today' }];
-    const [a, b, c, h, d, em, sp, ar] = await Promise.all([
+    const [a, b, c, h, d, em, sp, ar, fd] = await Promise.all([
       call('batchRunReports', {
         requests: [
           // 0 요약
@@ -199,6 +199,13 @@ export function report(range = '7d') {
           { dateRanges, dimensions: [{ name: 'customEvent:from' }], metrics: [{ name: 'eventCount' }, { name: 'totalUsers' }], dimensionFilter: inList('eventName', ['balloon_board']) },
         ],
       }).catch((e) => ({ error: e.message })),
+      // 🍢 메뉴별 판매 · ✦ 페스티벌 쇼별 (v1.26 맞춤 측정기준 menu · show. 등록 전엔 실패할 수 있어 따로 조회)
+      call('batchRunReports', {
+        requests: [
+          { dateRanges, dimensions: [{ name: 'customEvent:menu' }], metrics: [{ name: 'eventCount' }, { name: 'totalUsers' }], dimensionFilter: inList('eventName', ['food_buy']) },
+          { dateRanges, dimensions: [{ name: 'customEvent:show' }], metrics: [{ name: 'eventCount' }, { name: 'totalUsers' }], dimensionFilter: inList('eventName', ['festival_show']) },
+        ],
+      }).catch((e) => ({ error: e.message })),
     ]);
 
     // 부탁별 완료 · 창고 동작 · 공유 방식 ('(not set)'은 맞춤 측정기준 등록 전 데이터)
@@ -215,6 +222,9 @@ export function report(range = '7d') {
     extras.zones = ar.error ? null : pick(ar.reports[0], 'customEvent:zone');
     extras.balloonFrom = ar.error ? null : pick(ar.reports[1], 'customEvent:from');
     if (ar.error) extras.arenaError = ar.error;
+    extras.menus = fd.error ? null : pick(fd.reports[0], 'customEvent:menu');
+    extras.shows = fd.error ? null : pick(fd.reports[1], 'customEvent:show');
+    if (fd.error) extras.foodError = fd.error;
 
     // 0~23시를 빈 시간까지 채운다. 요일은 0=일요일
     let hours = null, weekdays = null, timeZone = null;

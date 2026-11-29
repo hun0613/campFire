@@ -26,7 +26,11 @@ export class Sound {
     if (!AC && !ctxIn) return;
     // iOS · iPadOS Safari: 기본은 「주변 소리」라 무음(벨 끄기)이면 Web Audio 가 들리지 않는다 → 「재생」으로 (Safari 16.4+, 유튜브 노래처럼 들리게)
     if (!ctxIn) try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* 없는 브라우저 */ }
-    const ctx = (this.ctx = ctxIn || new AC());
+    // 📱 휴대폰 · 태블릿 (v1.26): 오디오 버퍼를 넉넉하게 (latencyHint 'playback') — 그래픽이 바쁠 때 노래가 지직거리지 않게
+    const coarse = (() => { try { return matchMedia('(pointer: coarse)').matches; } catch { return false; } })();
+    let made = ctxIn || null;
+    if (!made && coarse) try { made = new AC({ latencyHint: 'playback' }); } catch { made = null; }
+    const ctx = (this.ctx = made || new AC());
     this.master = ctx.createGain();
     this.master.gain.value = 0.7;
     this.master.connect(ctx.destination);
@@ -270,6 +274,27 @@ export class Sound {
     f.frequency.exponentialRampToValueAtTime(4000, this.#now() + 0.7);
     const notes = [880, 1108.7, 1318.5, 1760];
     notes.forEach((n, i) => this.#tone(n, { dur: 0.6, gain: 0.07 * vol, when: 0.15 + i * 0.08, type: 'sine' }));
+  }
+
+  /** 🙌 관객 함성 (v1.25 ✦ 페스티벌 쇼): 직접 만든 소리 — 걸러 낸 잡음이 「와아—」 부풀었다 잦아들고, 여기저기 「우—」 휘파람 */
+  cheer(vol = 1) {
+    if (!this.ctx || vol < 0.02) return;
+    const ctx = this.ctx, t0 = this.#now();
+    for (const [freq, q, g] of [[700, 0.6, 0.5], [1400, 0.9, 0.3], [2600, 1.2, 0.14]]) {
+      const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = freq; bp.Q.value = q;
+      const gn = ctx.createGain(); gn.gain.setValueAtTime(0.0001, t0);
+      gn.gain.exponentialRampToValueAtTime(g * 0.5 * vol, t0 + 0.5); gn.gain.setTargetAtTime(g * 0.32 * vol, t0 + 1.2, 0.8);
+      gn.gain.setTargetAtTime(0.0001, t0 + 3.2, 0.7);
+      src.connect(bp).connect(gn).connect(this.master); src.start(t0, Math.random()); src.stop(t0 + 6.5);
+      bp.frequency.setTargetAtTime(freq * 1.15, t0 + 0.2, 0.6);
+    }
+    for (let i = 0; i < 4; i++) { // 휘파람 「우—」
+      const o = ctx.createOscillator(), g = ctx.createGain(), w = t0 + 0.3 + Math.random() * 2.2, f = 1300 + Math.random() * 900;
+      o.type = 'sine'; o.frequency.setValueAtTime(f * 0.8, w); o.frequency.linearRampToValueAtTime(f * 1.25, w + 0.35); o.frequency.linearRampToValueAtTime(f, w + 0.7);
+      g.gain.setValueAtTime(0.0001, w); g.gain.exponentialRampToValueAtTime(0.035 * vol, w + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, w + 0.75);
+      o.connect(g).connect(this.master); o.start(w); o.stop(w + 0.8);
+    }
   }
 
   gift() {

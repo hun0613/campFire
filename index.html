@@ -56,7 +56,7 @@
         <span class="wood-icon">🪵</span>
         <span class="wood-num"><b id="woodCount">0</b><small> 장작</small></span>
         <span id="chopDots" class="dots"></span>
-        <span class="coin-num" title="코인 · 매일 밤 12시에 30개로 채워져요">🪙 <b id="coinCount">0</b></span>
+        <span class="coin-num" title="코인 · 매일 밤 12시 5개까지 채워져요 · 장작 5개를 동동이 · 도토리에게 가져가면 1개">🪙 <b id="coinCount">0</b></span>
       </div>
       <div id="quest" class="quest"></div>
     </div>
@@ -122,6 +122,28 @@
       <div class="bag-hint">모닥불에 앉으면 <span class="pc-only-inline">숫자키로</span><span class="touch-only-inline">가루를 눌러</span> 뿌릴 수 있어요 🔥</div>
     </div>
 
+    <!-- 💱 환전소 (v1.25): 말을 걸면 왼쪽에 열린다. 바꿀 장작 수를 직접 넣고 「환전하기」를 눌러야 바뀐다 (E 한 번 오입력 방지) -->
+    <div id="exPanel" class="ex-panel hidden" role="dialog" aria-label="환전소">
+      <div class="ex-head" id="exTitle">💱 동동이의 환전소</div>
+      <div class="ex-say" id="exSay"></div>
+      <div class="ex-have">
+        <div><span>🪵 가진 장작</span><b id="exWood">0</b></div>
+        <div><span>🪙 가진 코인</span><b id="exCoins">0</b></div>
+      </div>
+      <label class="ex-label" for="exInput">바꿀 장작 <small>(장작 5개 = 코인 1개)</small></label>
+      <div class="ex-input-row">
+        <button class="btn ghost ex-step" data-d="-5" aria-label="5개 빼기">−5</button>
+        <input id="exInput" type="number" inputmode="numeric" min="0" step="5" value="5" autocomplete="off">
+        <button class="btn ghost ex-step" data-d="5" aria-label="5개 더하기">+5</button>
+        <button class="btn ghost ex-max" id="exMax">최대</button>
+      </div>
+      <div class="ex-preview" id="exPreview"></div>
+      <div class="ex-btns">
+        <button class="btn" id="exGo">💱 환전하기</button>
+        <button class="btn ghost" id="exClose">닫기</button>
+      </div>
+    </div>
+
     <div id="dialog" class="hidden">
       <div class="dname">루미</div>
       <div class="dtext"></div>
@@ -141,7 +163,7 @@
           <li>장작은 10분 동안 타요. 타는 중에 <b>🪵 장작 더 넣기</b>(F)로 1개에 2분씩 늘릴 수 있어요 (10분 → 12분 → 14분…, 최대 2시간). 다 타면 음악도 멈춰요 🪓</li>
           <li>광장의 <b>📖 방명록</b>에서 한마디를 남기고, 다른 캠퍼들의 방명록도 구경할 수 있어요</li>
           <li>오른쪽 위 <b><span class="ico-chip" data-icon="mail"></span> 버튼</b>으로 친구에게 캠핑장 링크를 보낼 수 있어요. 하루 한 번 <b>🪙 코인 10개</b>를 더 받아요</li>
-          <li><b>🪙 코인</b>은 매일 밤 12시에 30개로 채워져요. 루미의 가루 공방에서 <b>✦ 특별한 가루</b>를 10코인에 살 수 있어요</li>
+          <li><b>🪙 코인</b>은 매일 밤 12시에 5개보다 적으면 5개로 채워져요. 더 모으려면 장작을 <b>💱 환전소</b>(캠핑장 광장 승강장 옆 동동이 · 아레나 도토리)에 가져가요 — <b>장작 5개 → 🪙1</b>. 코인으로 루미의 <b>✦ 특별한 가루</b>(🪙10) · 아레나 <b>✦ 페스티벌 가루</b>(🪙5) · 푸드코트 <b>🍢 음식</b>(🪙2~4)을 사요</li>
           <li><b>🏕️ 글램핑 텐트</b>는 문 앞에서 <b>들어가기</b>를 누르면 들어가요 (한 동에 5명까지, 문 위 ⛺ 표시가 지금 인원). 가운데 <b>화로</b>에 장작 5개를 넣어 불을 피우면 지붕 연통에서 연기가 올라가요. 둘레 소파에 앉으면 TV장 스피커로 노래도 틀 수 있어요. 나올 때는 문 앞에서 <b>🚪 나가기</b>. 텐트 안에서 한 말은 <b>텐트 안 사람에게만</b> 보여요. 채팅에서 이름을 누르면 그 캠퍼를 차단할 수 있어요</li>
           <li>캠핑장은 <b>서울 날씨</b>를 따라 바뀌어요. 비가 오면 <b>☔ 우중캠핑장</b>(모닥불 천막 · 우비 · 빗소리, 천막 아래선 토독토독), 눈이 오면 <b>❄️ 설산캠핑장</b>(쌓인 눈 · 패딩)이 돼요</li>
           <li>걸을 때는 3인칭, <b>모닥불에 앉으면 1인칭</b>으로 바뀌어요. 앉아 있을 때 오른쪽 아래 작은 <b><span class="ico-chip" data-icon="camera"></span> / <span class="ico-chip" data-icon="eye"></span> 버튼</b>(PC는 <kbd>V</kbd>)으로 바꿀 수 있어요</li>
@@ -233,7 +255,7 @@
       <div id="shopShelf" class="shop-shelf"></div>
       <div id="shopBag" class="shop-bag"></div>
       <button id="shopShare" class="btn shop-share hidden" type="button" data-icon="mail">친구에게 알려 주고 오늘 코인 10 더 받기</button>
-      <div class="shop-note">코인은 매일 밤 12시에 30개로 다시 채워져요 (남은 코인은 넘어가지 않아요)</div>
+      <div class="shop-note">코인은 매일 밤 12시에 5개까지 채워지고, 모은 코인은 그대로예요 · 💱 광장 승강장 옆 동동이에게 장작 5개를 주면 🪙1</div>
       <button class="btn ghost" id="shopClose">닫기</button>
     </div>
   </div>
@@ -243,9 +265,9 @@
       <div class="coin-hero">🪙</div>
       <div class="title small">코인이 생겼어요!</div>
       <ul class="coin-list">
-        <li>매일 밤 <b>12시</b>마다 코인 <b>30개</b>가 채워져요</li>
+        <li>매일 밤 <b>12시</b>에 코인이 <b>5개</b>보다 적으면 5개로 채워져요 · 장작을 💱 환전하면 더 모을 수 있어요 (장작 5개 → 🪙1)</li>
         <li>루미의 가루 공방에서 <b>✦ 특별한 가루</b>를 <b>10코인</b>에 살 수 있어요</li>
-        <li>오른쪽 위 <b><span class="ico-chip" data-icon="mail"></span> 버튼</b>으로 친구를 초대하면 하루 한 번 <b>+10코인</b></li>
+        <li>오른쪽 위 <b><span class="ico-chip" data-icon="mail"></span> 버튼</b>으로 친구를 초대하면 하루 한 번 <b>+5코인</b></li>
         <li>그리고 <b>🏕️ 글램핑 텐트</b> 안에 들어갈 수 있어요. 화로 불멍 · 소파 · 해먹 · 스피커 음악, 텐트 안 이야기는 텐트 안에만 들려요</li>
       </ul>
       <button class="btn" id="ciShare" type="button" data-icon="mail">친구에게 공유하고 코인 10 받기</button>

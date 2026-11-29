@@ -14,6 +14,8 @@ import { create as createDock } from './elements/molecules/balloon-dock.js';
 import { create as createLogPile } from './elements/molecules/log-pile.js';
 import { tag } from './ds/tag.js';
 import { buildSkyRoute } from './skyroute.js';
+import { buildArenaDecor } from './arenaDecor.js';
+import { buildFoodCourt } from './arenaFood.js';
 
 const HOLE = new THREE.MeshBasicMaterial({ color: 0x000000, opacity: 0, blending: THREE.NoBlending, toneMapped: false, fog: false });
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
@@ -35,6 +37,14 @@ function put(parent, el, x, z, ry = 0, colliders) {
   return el;
 }
 
+/** 🎪 전광판 대기 화면 (테마마다): 바탕 3색 · 흩뿌린 무늬 · 제목 색 · 제목 · 대기 문구 */
+const SCREEN = {
+  clear: { bg: ['#2a1446', '#4a1f5e', '#14284a'], mark: '', fg: '#ffb347', title: '🔥 불멍 아레나', idle: '오늘은 조용한 불멍 무대' },
+  rain: { bg: ['#0f2a3f', '#1c3d5e', '#142040'], mark: '💧', fg: '#7ad8ff', title: '☔ 우중 불멍 아레나', idle: '오늘은 빗소리 불멍 무대 ☂️' },
+  snow: { bg: ['#1a2c4e', '#2e4470', '#20264a'], mark: '❄', fg: '#d8eeff', title: '❄️ 설산 불멍 아레나', idle: '오늘은 눈 오는 불멍 무대 ⛄' },
+  christmas: { bg: ['#123826', '#1d2f55', '#3a1420'], mark: '❄', fg: '#ffd76b', title: '🎄 메리 크리스마스 🎄', idle: '오늘은 크리스마스 불멍 무대 🎁' },
+};
+
 export class Arena {
   constructor(scene, { lowSpec = false } = {}) {
     this.scene = scene;
@@ -47,7 +57,7 @@ export class Arena {
     // ── 바닥: 페스티벌 잔디 마당 + 무대 앞 흙바닥 + 승강장까지 흙길
     // 땅 색은 테마(풀밭 · 젖은 땅 · 눈)에 따라 바뀐다 — 다른 곳과 나눠 쓰지 않게 재질을 따로 만든다
     this.groundMats = { lawn: toon('#4d8a46', {}), pit: toon('#7d6650', {}), aisle: toon('#8c7458', {}) };
-    const lawn = new THREE.Mesh(new THREE.PlaneGeometry(ARENA.bounds.maxX - ARENA.bounds.minX + 40, ARENA.bounds.maxZ - ARENA.bounds.minZ + 56), this.groundMats.lawn);
+    const lawn = new THREE.Mesh(new THREE.PlaneGeometry(ARENA.bounds.maxX - ARENA.bounds.minX + 110, ARENA.bounds.maxZ - ARENA.bounds.minZ + 110), this.groundMats.lawn);
     lawn.rotation.x = -Math.PI / 2;
     lawn.position.set(ARENA.x, 0.005, (ARENA.bounds.minZ + ARENA.bounds.maxZ) / 2 - 8);
     lawn.receiveShadow = true;
@@ -64,10 +74,11 @@ export class Arena {
     {
       const rnd = mulberry32(91);
       const list = [];
-      for (let i = 0; i < (lowSpec ? 60 : 95); i++) {
-        const a = rnd() * Math.PI * 2, r = 52 + rnd() * 26;
+      for (let i = 0; i < (lowSpec ? 80 : 130); i++) { // v1.24: 양옆 푸드코트 날개만큼 둘레를 넓혔다
+        const a = rnd() * Math.PI * 2, r = 72 + rnd() * 26;
         const x = ARENA.x + Math.sin(a) * r * 1.05, z = ARENA.z + 8 + Math.cos(a) * r * 0.95;
         if (z < ARENA.stage.z + 2 && Math.abs(x) < 30) continue;
+        if (Math.abs(x) < ARENA.bounds.maxX + 5 && z > ARENA.bounds.minZ - 4 && z < ARENA.bounds.maxZ + 5) continue; // 걷는 마당 안은 비운다
         list.push({ x, z, s: 0.8 + rnd() * 0.7 });
       }
       const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.35, 2.2, 6), toon('#5a3d28'), list.length);
@@ -89,7 +100,8 @@ export class Arena {
     // ── 마당 둘레 전구 줄: 기둥 사이로 늘어진 알록달록 전구 (빛나는 재질, 인스턴스)
     {
       const B = ARENA.bounds, posts = [];
-      for (let x = B.minX; x <= B.maxX + 0.1; x += 12.7) posts.push([x, B.maxZ + 1.5]);
+      const nS = Math.round((B.maxX - B.minX) / 12.7);
+      for (let i = 0; i <= nS; i++) posts.push([B.minX + ((B.maxX - B.minX) * i) / nS, B.maxZ + 1.5]);
       for (let z = B.maxZ + 1.5 - 13; z > B.minZ + 4; z -= 13) { posts.push([B.minX - 1.5, z]); posts.push([B.maxX + 1.5, z]); }
       const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07, 0.09, 4.2, 6), toon('#3b3229'), posts.length);
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
@@ -118,6 +130,20 @@ export class Arena {
 
     // ── 무대 · 페스티벌 가루 부스 · 아레나 승강장 (요소)
     this.stage = put(this.root, createStage(), ARENA.stage.x, ARENA.stage.z, 0);
+    // 🕺 무대 위에서 놀기 (v1.24): 무대 위 물건 부딪힘 (탑 · 스피커 · 드럼 받침 · 키보드 · 마이크 · 기타 스탠드) + 왼쪽 계단 (오른쪽은 밴드 계단)
+    {
+      const S = ARENA.stage;
+      for (const sx of [-1, 1]) {
+        for (const [x, z, r] of [[10.6, -3.2, 2.0], [8.4, -2.3, 0.85], [12.6, 4.4, 0.75], [13.9, 4.4, 0.75], [12.4, -2.5, 0.35], [6.6, 2.2, 0.3]]) this.colliders.push({ x: S.x + sx * x, z: S.z + z, r });
+        this.colliders.push({ x: S.x + sx * 1.6, z: S.z - 1.6, r: 2.1 }); // 드럼 받침
+        for (const [x, z, r] of [[14.4, 5.05, 0.5], [0.9, 4.95, 0.4], [5.2, 4.7, 0.4]]) this.colliders.push({ x: S.x + sx * x, z: S.z + z, r }); // v1.26 앞 조명 트러스 기둥 · 모니터 스피커
+      }
+      this.colliders.push({ x: S.x - 9.6, z: S.z + 1.6, r: 1.15 }, { x: S.x, z: S.z + 4.3, r: 0.35 }); // 키보드 · 마이크
+      const g = new THREE.Group(), mat = toon('#2e2731');
+      for (let i = 0; i < 5; i++) { const h = (DECK.h * (i + 1)) / 5, w = 2.6 - i * 0.52; const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 1.6), mat); m.position.set(S.x - (DECK.w / 2 + 0.6 + w / 2), h / 2, S.z + 3.4); m.castShadow = true; g.add(m); }
+      g.userData.ds = 'arena-stage-stair';
+      this.root.add(g);
+    }
     this.booth = put(this.root, createBooth({ variant: 'powder' }), ARENA.booth.x, ARENA.booth.z, ARENA.booth.ry, this.colliders);
     this.arenaDock = put(this.root, createDock({ title: '🎈 캠핑장행 열기구' }), BALLOON.arena.x, BALLOON.arena.z, Math.PI, this.colliders);
     // 📦 아레나 창고지기 자리: 장작더미 둘 + 나무 매대 (창고지기 캐릭터는 main.js 가 이 자리에 세운다)
@@ -134,8 +160,15 @@ export class Arena {
       for (const [lx, lz, r] of [[-1.5, -1.1, 0.6], [1.5, -1.1, 0.6], [-0.6, 0.9, 0.5], [0.6, 0.9, 0.5]]) this.colliders.push({ x: K.x + lx * c + lz * sn, z: K.z - lx * sn + lz * c, r });
       this.lightSpots.push({ pos: new THREE.Vector3(K.x + Math.sin(K.ry) * 2.6, 1.8, K.z + Math.cos(K.ry) * 2.6), color: new THREE.Color('#ffc98a'), intensity: 3, distance: 9 });
     }
+    // 🍢 푸드코트 (v1.24): 양옆 날개의 포장마차 · 푸드트럭 · 테이블 · 전구 지붕
+    this.food = buildFoodCourt(this.root, { colliders: this.colliders, lightSpots: this.lightSpots, lowSpec });
+    // 🎪 테마 장식 (v1.26): 기본 · 우중 · 설산 · 크리스마스 — 같은 자리 틀에 테마마다 다른 장식 (지금 테마만 보인다)
+    this.decor = buildArenaDecor(this.root, { colliders: this.colliders, lowSpec });
+    this.decor.set('clear');
+    for (const [x, z] of [[-32, 310], [32, 310]]) this.colliders.push({ x, z, r: 2.6, theme: 'christmas' }); // 무대 양옆 큰 트리 (미리 넣어 둬야 걷기 판정에 들어간다)
     // 무대 앞을 비추는 빛 (조명 풀이 가까울 때만 켠다)
     for (const x of [-8, 8]) this.lightSpots.push({ pos: new THREE.Vector3(ARENA.stage.x + x, 4, ARENA.stage.z + DECK.d / 2 + 3), color: new THREE.Color('#ffc98a'), intensity: 12, distance: 26 });
+    this.lightSpots.push({ pos: new THREE.Vector3(ARENA.stage.x, 8, ARENA.stage.z + 3), color: new THREE.Color('#ffd9a8'), intensity: 9, distance: 20 }); // 🎤 무대 위를 은은하게 (v1.26 워시)
     this.lightSpots.push({ pos: new THREE.Vector3(ARENA.booth.x + Math.sin(ARENA.booth.ry) * 2.6, 1.8, ARENA.booth.z + Math.cos(ARENA.booth.ry) * 2.6), color: new THREE.Color('#ffc98a'), intensity: 3, distance: 9 });
 
     // ── 캠핑장 쪽: 광장 승강장 (늘 보인다)
@@ -192,6 +225,7 @@ export class Arena {
     this.groundMats.lawn.color.set(C[0]); this.groundMats.pit.color.set(C[1]); this.groundMats.aisle.color.set(C[2]);
     this.snowCaps.visible = g === 'snow';
     const xmas = th.decor === 'christmas';
+    this._xmas = xmas;
     const B = this.bulbs; (xmas ? B.xmas : B.warm).forEach((c, i) => B.mesh.setColorAt(i, c)); B.mesh.instanceColor.needsUpdate = true;
     // 크리스마스: 캠핑장 광장 트리와 같은 트리 둘 (무대 양옆 앞)
     if (xmas && !this.xmasTrees && xmasTree) {
@@ -202,10 +236,12 @@ export class Arena {
         for (const c of bigParts) t.add(c.clone(true));
         t.position.set(x, 0, z); t.scale.setScalar(1.15); t.userData.ds = 'arena-xmas-tree'; this.root.add(t); return t;
       });
-      for (const [x, z] of [[-32, 310], [32, 310]]) this.colliders.push({ x, z, r: 2.6 });
     }
     for (const t of this.xmasTrees || []) t.visible = xmas;
+    this.food.setTheme(th);
     this.route.setTheme?.(th);
+    this.stage.setTheme(th);
+    this.decor.set(th.id); this._style = th.id; this._info = '';
   }
 
   // ---------------------------------------------------------------- music.js 가 쓰는 전광판 (Monitor 와 같은 모양)
@@ -227,16 +263,18 @@ export class Arena {
     const show = this.show && now >= this.show.startedAt ? this.show : null;
     const nx = this.next(now);
     const cd = !show && nx && nx.at > now && nx.at - now <= 10000 ? Math.ceil((nx.at - now) / 1000) : 0; // ⏳ 시작 10초 전 카운트다운
-    const key = `${show?.id || ''}|${nx?.id || ''}|${Math.floor(now / 30000)}|${cd}`;
+    const key = `${show?.id || ''}|${nx?.id || ''}|${Math.floor(now / 30000)}|${cd}|${this._style || ''}`;
     if (key === this._info) return;
     this._info = key;
     const g = this.infoCv.getContext('2d'), W = 1024, H = 576;
     const grd = g.createLinearGradient(0, 0, W, H);
-    grd.addColorStop(0, '#2a1446'); grd.addColorStop(0.55, '#4a1f5e'); grd.addColorStop(1, '#14284a');
+    const X = SCREEN[this._style] || SCREEN.clear; // 🎪 테마마다 전광판 바탕 · 무늬 · 제목 (v1.26)
+    X.bg.forEach((c, i) => grd.addColorStop([0, 0.55, 1][i], c));
     g.fillStyle = grd; g.fillRect(0, 0, W, H);
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = '#ffb347'; g.font = '64px Moneygraphy, sans-serif';
-    g.fillText('🔥 불멍 아레나', W / 2, 96);
+    if (X.mark) { g.fillStyle = 'rgba(255,255,255,0.13)'; g.font = '34px sans-serif'; for (let i = 0; i < 22; i++) g.fillText(X.mark, (i * 197) % W + 20, (i * 131) % H + 10); }
+    g.fillStyle = X.fg; g.font = '64px Moneygraphy, sans-serif';
+    g.fillText(X.title, W / 2, 96);
     g.fillStyle = '#fff1d8';
     const clip = (t, n) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
     const title = (text, y, c = '#fff1d8') => { this.mainTitle.set(text, c); this.mainTitle.mesh.position.y = (0.5 - y / 576) * MAIN.h; }; // 흐르는 제목 띠
@@ -256,7 +294,7 @@ export class Arena {
       g.font = '32px Moneygraphy, sans-serif'; g.fillText(`🎤 ${nx.by}${nx.msg ? ` · ${clip(nx.msg, 24)}` : ''}`, W / 2, 430);
     } else {
       title('', 0);
-      g.font = '46px Moneygraphy, sans-serif'; g.fillText('오늘은 조용한 불멍 무대', W / 2, 250);
+      g.font = '46px Moneygraphy, sans-serif'; g.fillText(X.idle, W / 2, 250);
       g.font = '32px Moneygraphy, sans-serif'; g.fillText('승강장 앞 「🎤 무대 신청」 부스에서 내 노래를 무대에 올려 보세요', W / 2, 330);
     }
     g.fillStyle = 'rgba(255,241,216,0.65)'; g.font = '26px Moneygraphy, sans-serif';
@@ -334,7 +372,7 @@ export class Arena {
     hideCamp?.(zone === 'arena' && !riding);
   }
 
-  update(dt, t, now, { energy = 0, zone = 'camp', ride = null } = {}) {
+  update(dt, t, now, { energy = 0, zone = 'camp', ride = null, eye = null, walkers = [] } = {}) {
     // 열기구: 서버 시각표대로 (두 대). 기울기는 실제 움직임의 가속도에서 — 출발할 땐 뒤로, 설 땐 앞으로 살짝 기운다 (바구니가 매달린 느낌)
     const p0 = new THREE.Vector3(), p1 = new THREE.Vector3(), p2 = new THREE.Vector3();
     this.balloons.forEach((B, k) => {
@@ -369,10 +407,17 @@ export class Arena {
     if (this.root.visible) {
       const sh = this.show && now >= this.show.startedAt ? this.show : null, nx = this.next(now);
       const focus = !sh && nx && nx.at - now < 10000 ? Math.min(1, Math.max(0, 1 - (nx.at - now) / 10000)) : 0; // 시작 10초 전부터 빛을 모은다
-      this.stage.update(t, { energy, focus, open: sh ? (now - sh.startedAt) / 1000 : -1 });
+      this.stage.update(t, { energy, focus, open: sh ? (now - sh.startedAt) / 1000 : -1, rainbow: performance.now() < (this.rainbowUntil || 0) ? 1 : 0, laser: performance.now() < (this.laserUntil || 0) ? 1 : 0 });
       this.#drawInfo(now);
       this.#drawSide(now);
       this.mainTitle.update(dt);
+      this.food.update(dt, t, eye);
+      this.decor.update(dt, t, walkers); // 🏮 흙길 등: 지나가면 켜진다
+      { // 🌈 ✦ 빛의 쇼 (v1.25): 둘레 전구 줄 색이 천천히 물결친다 (끝나면 원래 색으로)
+        const B = this.bulbs, on = performance.now() < (this.bulbWave || 0);
+        if (on) { const c = this._wc || (this._wc = new THREE.Color()); for (let i = 0; i < B.warm.length; i++) B.mesh.setColorAt(i, c.setHSL((i / 40 - t * 0.15) % 1 + 1, 0.95, 0.6).multiplyScalar(2.4)); B.mesh.instanceColor.needsUpdate = true; this._waving = true; }
+        else if (this._waving) { this._waving = false; (this._xmas ? B.xmas : B.warm).forEach((c, i) => B.mesh.setColorAt(i, c)); B.mesh.instanceColor.needsUpdate = true; }
+      }
       for (const st of this.sideTitles) st.update(dt);
     }
   }

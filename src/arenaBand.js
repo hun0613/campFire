@@ -163,6 +163,115 @@ export function createArenaBand(parent) {
     return { id, ch, spot, path, pos: 0, state: 'back', delay: i * 1.3, wait: 0 }; // pos: 길 위 자리 (0 = 대기 부스 ~ path.length-1 = 연주 자리)
   });
   const SPEED = 2.6; // m/s (사람 크기를 키워서 조금 빠르게)
+
+  // ── 🎟️ 대기 부스에서 노는 모습 (v1.24): 쉴 때 벽 보고 서 있지 않게, 장면을 바꿔 가며 수다 · 객석 호응 유도 · 소파 휴식 · 셀카 · 하이파이브 · 춤
+  const L = (x, z) => ({ x: BK.x + x, z: BK.z + z });
+  const CEN = L(0.1, 0.7), AUD = { x: 4, z: 322 }; // 둘러서는 가운데 · 객석 쪽 (호응 유도할 때 보는 곳)
+  const ringAt = (i, r = 1.25) => { const a = (i / 5) * Math.PI * 2 + 0.5; return { x: CEN.x + Math.sin(a) * r, z: CEN.z + Math.cos(a) * r }; };
+  const SOFA = [L(-0.75, -1.2), L(0.75, -1.2)];
+  // 손에 드는 소품: 컵 · 휴대폰 (팔 끝에 달아 두고 필요할 때만 보인다)
+  const props = {};
+  for (const id of order) {
+    const arm = band[id].arms[1];
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.14, 8), toon('#fff1d8')); cup.position.set(0, -0.4, 0.06); cup.visible = false; arm.add(cup);
+    const phone = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.15, 0.015), toon('#1d1b22')); phone.position.set(0, -0.42, 0.05); phone.visible = false; arm.add(phone);
+    props[id] = { cup, phone };
+  }
+  // 몸짓 (Character.poseFn): 팔 x(-) 앞으로 · z 옆으로 벌림
+  const POSE = {
+    chat: (t) => { const g = Math.sin(t * 2.3); return { aR: -0.9 + g * 0.25, zR: 0.2 + Math.max(0, g) * 0.3, aL: -0.15, nod: Math.sin(t * 3.1) * 0.06, headTilt: Math.sin(t * 0.9) * 0.08 }; },
+    listen: (t) => ({ aL: -0.12, aR: -0.12, nod: 0.06 + Math.sin(t * 1.7) * 0.06, headTilt: Math.sin(t * 0.6) * 0.1 }),
+    hype: (t) => { const p = Math.max(0, Math.sin(t * 5)); return { zL: -2.2 - 0.4 * p, zR: 2.2 + 0.4 * p, aL: -0.3, aR: -0.3, bodyY: p * 0.04, nod: -0.15 }; },   // 두 팔 번쩍 들썩 (소리 질러!)
+    clapUp: (t) => { const c = 0.5 + 0.5 * Math.sin(t * 9); return { zL: -2.55 + 0.35 * c, zR: 2.55 - 0.35 * c, aL: -0.2, aR: -0.2, nod: -0.2 }; }, // 머리 위 박수 유도
+    drink: (t) => { const sip = (t % 5) > 3.8; return { aR: sip ? -2.2 : -1.2, zR: sip ? -0.55 : -0.25, nod: sip ? -0.25 : 0.05 }; },
+    stretch: (t) => { const k2 = 0.5 + 0.5 * Math.sin(t * 0.8); return { zL: -0.4 - 2.3 * k2, zR: 0.4 + 2.3 * k2, lean: -0.1 * k2, nod: -0.2 * k2 }; },
+    air: (t) => ({ aL: -1.2, zL: -0.6, aR: -0.75 + Math.sin(t * 8) * 0.3, zR: -0.35, bodyY: Math.abs(Math.sin(t * 4)) * 0.03, headTilt: Math.sin(t * 4) * 0.1 }), // 에어 기타
+    selfie: () => ({ aR: -2.3, zR: 0.5, aL: -0.2, zL: -0.9, headTilt: 0.15, nod: -0.1 }),
+    peace: (t) => ({ aR: -2.6, zR: 0.35 + Math.sin(t * 2) * 0.05, aL: 0.1, headTilt: -0.12 }),
+    film: () => ({ aL: -1.9, aR: -1.9, zL: 0.35, zR: -0.35, nod: -0.05 }),  // 휴대폰으로 동료 찍기
+    high: (t) => { const u = (t % 3) / 3; return { aR: -2.5, zR: u > 0.5 && u < 0.65 ? 0.05 : 0.35, bodyY: u > 0.5 && u < 0.65 ? 0.05 : 0 }; },
+  };
+  const E = { wave: ['wave', '👋'], clap: ['clap', '👏'], hop: ['happy', '🙌'], laugh: ['laugh', '😂'], love: ['love', '🥰'], wow: ['wow', '🤩'], photo: ['photo', '📸'], cheers: ['clap', '🥤'], dance: ['dance', '🎶'], mic: ['wave', '📣'] };
+  // 장면: 사람마다 { at 자리, face 볼 곳, pose, sit, em: 가끔 할 감정 표현, prop }
+  const SCENES = [
+    () => ({ // 둘러서서 수다
+      vocal: { at: ringAt(0), face: CEN, pose: 'chat', em: [E.laugh] }, guitar: { at: ringAt(1), face: CEN, pose: 'listen', em: [E.laugh, E.clap] },
+      bass: { at: ringAt(2), face: CEN, pose: 'chat', em: [E.wow] }, keys: { at: ringAt(3), face: CEN, pose: 'listen', em: [E.laugh] }, drums: { at: ringAt(4), face: CEN, pose: 'listen', em: [E.clap, E.laugh] },
+    }),
+    () => ({ // 객석 호응 유도: 앞에 나와 두 팔 번쩍 · 머리 위 박수, 나머지는 찍어 주거나 소파에서 응원
+      vocal: { at: L(-1.3, 2.7), face: AUD, pose: 'hype', em: [E.mic, E.wave, E.hop] }, guitar: { at: L(1.0, 2.9), face: AUD, pose: 'clapUp', em: [E.clap, E.hop] },
+      bass: { at: L(2.3, 0.9), face: L(-0.2, 2.8), pose: 'film', prop: 'phone' }, keys: { at: SOFA[0], sit: true, face: AUD, pose: 'listen', em: [E.clap] }, drums: { at: SOFA[1], sit: true, face: AUD, pose: 'clapUp' },
+    }),
+    () => ({ // 소파에서 쉬기 · 마시기 · 스트레칭 · 에어 기타
+      drums: { at: SOFA[0], sit: true, pose: 'drink', prop: 'cup', em: [E.cheers] }, keys: { at: SOFA[1], sit: true, pose: 'chat', em: [E.laugh] },
+      bass: { at: L(-1.8, 0.4), face: AUD, pose: 'stretch' }, vocal: { at: L(0.2, 0.8), face: SOFA[0], pose: 'drink', prop: 'cup', em: [E.laugh] },
+      guitar: { at: L(1.7, 1.4), face: L(0.2, 0.8), pose: 'air', em: [E.wow] },
+    }),
+    () => ({ // 단체 셀카
+      vocal: { at: L(0, 2.3), face: AUD, pose: 'selfie', prop: 'phone', em: [E.photo] },
+      guitar: { at: L(-0.9, 1.6), face: AUD, pose: 'peace', em: [E.love] }, bass: { at: L(0.9, 1.6), face: AUD, pose: 'peace', em: [E.hop] },
+      keys: { at: L(-0.4, 1.0), face: AUD, pose: 'peace', em: [E.love] }, drums: { at: L(0.5, 0.95), face: AUD, pose: 'hype' },
+    }),
+    () => ({ // 하이파이브 · 박수
+      vocal: { at: L(-0.9, 1.4), face: L(0, 1.4), pose: 'high', em: [E.hop] }, guitar: { at: L(0.1, 1.4), face: L(-0.9, 1.4), pose: 'high', em: [E.hop] },
+      bass: { at: L(-0.6, -0.1), face: L(0.6, -0.1), pose: 'high', em: [E.wow] }, keys: { at: L(0.6, -0.1), face: L(-0.6, -0.1), pose: 'high', em: [E.laugh] },
+      drums: { at: L(1.8, 0.9), face: CEN, pose: 'listen', em: [E.clap] },
+    }),
+    () => ({ // 다 같이 춤 (대기 음악에 맞춰)
+      vocal: { at: ringAt(0, 1.4), face: AUD, dance: true }, guitar: { at: ringAt(1, 1.4), face: CEN, dance: true }, bass: { at: ringAt(2, 1.4), face: CEN, dance: true },
+      keys: { at: ringAt(3, 1.4), face: AUD, dance: true }, drums: { at: SOFA[1], sit: true, pose: 'clapUp', em: [E.clap] },
+    }),
+  ];
+  const ORDER = [0, 1, 2, 3, 1, 4, 5, 0, 2, 1]; // 호응 유도는 자주
+  let scene = -1, sceneT = 0;
+  const faceAngle = (from, to) => Math.atan2(to.x - from.x, to.z - from.z);
+  function clearBk(m) {
+    const ch = m.ch; ch.poseFn = null; if (ch.action?.name === 'dance') ch.action = null;
+    props[m.id].cup.visible = false; props[m.id].phone.visible = false;
+  }
+  /** 대기 부스: 장면 정하기 · 자리로 걷기 · 몸짓 · 가끔 감정 표현 */
+  function backstage(dt) {
+    sceneT -= dt;
+    if (sceneT <= 0) {
+      scene = (scene + 1) % ORDER.length; sceneT = 11 + Math.random() * 4;
+      const plan = SCENES[ORDER[scene]]();
+      for (const m of members) { if (m.state !== 'back') continue; clearBk(m); m.bk = { ...plan[m.id], arrived: false, et: 1 + Math.random() * 3 }; }
+    }
+    for (const m of members) {
+      if (m.state !== 'back' || !m.bk) continue;
+      const ch = m.ch, B = m.bk, P = ch.root.position;
+      if (!B.arrived) {
+        const dx = B.at.x - P.x, dz = B.at.z - P.z, d = Math.hypot(dx, dz);
+        if (d > 0.06) {
+          if (ch.anim === 'sit') P.y = 0;
+          ch.setAnim('walk'); ch.poseFn = null;
+          const go = Math.min(d, 1.7 * dt);
+          P.x += (dx / d) * go; P.z += (dz / d) * go;
+          let a = Math.atan2(dx, dz) - ch.root.rotation.y; a = Math.atan2(Math.sin(a), Math.cos(a));
+          ch.root.rotation.y += a * Math.min(1, dt * 8);
+          continue;
+        }
+        B.arrived = true;
+        ch.setAnim(B.sit ? 'sit' : 'idle');
+        if (B.prop) props[m.id][B.prop].visible = true;
+        ch.poseFn = B.pose ? POSE[B.pose] : null;
+        if (B.dance) ch.emote(...E.dance);
+      }
+      const want = B.sit ? 0 : B.face ? faceAngle(P, B.face) : ch.root.rotation.y; // 소파는 앞(+z)을 본다
+      let a = want - ch.root.rotation.y; a = Math.atan2(Math.sin(a), Math.cos(a));
+      ch.root.rotation.y += a * Math.min(1, dt * 4);
+      if (B.em?.length && (B.et -= dt) <= 0) { B.et = 3.5 + Math.random() * 4; const e = B.em[(Math.random() * B.em.length) | 0]; ch.emote(...e); }
+    }
+  }
+  /** 공연 전 무대 위 (곡이 나오기 전): 객석에 손 흔들기 · 박수 유도 · 깡충 */
+  const STAGE_EM = [E.wave, E.clap, E.hop, E.mic];
+  function preShow(dt) {
+    for (const m of members) {
+      if (m.state !== 'stage') continue;
+      m.pt = (m.pt ?? 1 + Math.random() * 3) - dt;
+      if (m.pt <= 0) { m.pt = 4 + Math.random() * 4; m.ch.emote(...(m.id === 'drums' ? E.clap : STAGE_EM[(Math.random() * STAGE_EM.length) | 0])); }
+    }
+  }
   /** 길을 따라 걷기: dir +1 무대로 · -1 대기 부스로. 끝에 닿으면 true */
   function stepPath(m, dir, dt) {
     const P = m.path, ch = m.ch, end = P.length - 1;
@@ -188,6 +297,8 @@ export function createArenaBand(parent) {
   let k = 0;
   const set = (ch, aL, zL, aR, zR) => { ch.arms[0].rotation.x = aL; ch.arms[0].rotation.z = zL; ch.arms[1].rotation.x = aR; ch.arms[1].rotation.z = zR; };
   return {
+    /** ✦ 페스티벌 쇼 (v1.25): 무대 위면 객석을 향해 환호, 대기 부스면 다 같이 깡충 */
+    cheer() { for (const m of members) { if (m.state === 'stage') m.ch.emote('wow', '🙌'); else if (m.state === 'back') { m.ch.emote('happy', '🎉'); if (m.bk) m.bk.et = 3; } } },
     /** 🌦️ 테마 옷 (패딩 · 산타 모자 · 우비) */
     setTheme(th) { for (const ch of Object.values(band)) ch.setOutfit(th.outfit); },
     /** playing: 지금 곡이 나온다 · onStage: 무대에 있어야 한다 (곡 시작 30초 전 ~ 곡이 끝날 때) */
@@ -200,6 +311,7 @@ export function createArenaBand(parent) {
           const p = want === 'stage' ? m.spot : m.path[0];
           m.ch.root.position.set(p.x, p.y, p.z); m.ch.root.rotation.y = want === 'stage' ? 0 : Math.PI;
           m.ch.setAnim(want === 'stage' && m.id === 'drums' ? 'sit' : 'idle');
+          clearBk(m); m.bk = null; sceneT = 0;
           if (m.id === 'guitar') hold(gt, m.ch, want === 'stage'); if (m.id === 'bass') hold(bs, m.ch, want === 'stage');
         }
         return;
@@ -207,13 +319,18 @@ export function createArenaBand(parent) {
       for (const m of members) {
         const ch = m.ch;
         if (onStage && (m.state === 'back' || m.state === 'toBack')) { // 무대로 (쉬던 사람은 차례로 조금씩 늦게)
+          if (m.state === 'back') { // 대기 부스에서 놀던 자리에서 바로 출발 (소품 · 몸짓은 내려놓고)
+            clearBk(m); m.bk = null; ch.setAnim('idle'); ch.root.position.y = 0;
+            m.path[0] = { x: ch.root.position.x, y: 0, z: ch.root.position.z }; m.pos = 0;
+          }
           m.wait = m.state === 'back' ? m.delay : 0; m.state = 'toStage';
         }
         if (!onStage && (m.state === 'stage' || m.state === 'toStage')) { // 대기 부스로 (악기는 무대에 두고)
           if (m.state === 'stage') {
             if (m.id === 'guitar') hold(gt, ch, false); if (m.id === 'bass') hold(bs, ch, false);
             if (m.id === 'drums') ch.root.position.y = Y;
-            m.wait = m.delay * 0.5;
+            m.wait = m.delay * 0.5 + 1.2;
+            ch.emote(...(m.id === 'vocal' ? ['wave', '🙇'] : E.wave)); // 공연 끝: 객석에 손 흔들어 인사하고 내려간다
           } else m.wait = 0;
           m.state = 'toBack';
         }
@@ -227,9 +344,11 @@ export function createArenaBand(parent) {
           }
         } else if (m.state === 'toBack') {
           ch.setAnim('walk');
-          if (stepPath(m, -1, dt)) { m.state = 'back'; ch.root.rotation.y = Math.PI; ch.setAnim('idle'); }
+          if (stepPath(m, -1, dt)) { m.state = 'back'; ch.setAnim('idle'); m.bk = null; sceneT = Math.min(sceneT, 0.5); } // 돌아오면 바로 노는 장면으로
         }
       }
+      backstage(dt);
+      if (!playing) preShow(dt);
       const ready = members.every((m) => m.state === 'stage');
       k += ((playing && ready ? 1 : playing ? 0.6 : 0) - k) * Math.min(1, dt * 1.2);
       for (const ch of Object.values(band)) ch.update(dt);

@@ -14,14 +14,16 @@ export const CFG = {
   SEAT_RADIUS: 2.4,
   EFFECT_DURATION: 12_000, // 가루 효과 지속 시간 (ms)
   CHOP_COOLDOWN: 450,
-  DAILY_COINS: 30,         // 매일 00시(한국 시간)에 코인을 이 수로 다시 맞춘다 (남은 코인은 이어지지 않음)
-  SHARE_BONUS: 10,         // 💌 공유 보너스 (하루 한 번)
+  DAILY_COINS: 5,          // 매일 00시(한국 시간) 용돈: 이보다 적으면 이 수로 채운다 (v1.25: 30 리셋 → 5 채움, 모아 둔 코인은 그대로)
+  SHARE_BONUS: 5,          // 💌 공유 보너스 (하루 한 번, v1.25: 10 → 5)
   LEGEND_PRICE: 10,        // 루미 상점: ✦ 특별한 가루 한 개 값
-  MAX_COINS: 99,
+  MAX_COINS: 999,          // 코인 최대 보유량 (v1.25: 환전 한도가 없어서 99 → 999)
+  EXCHANGE_WOOD: 5,        // 💱 환전: 장작 몇 개에 코인 1개 (v1.25)
+  FOOD_BITE_MS: 4000,      // 🍢 한 입 먹고 다음 입까지 (ms)
   TENT_CAP: 5,             // 글램핑 텐트 한 동에 들어갈 수 있는 사람 수
   TENT_R: 6.2,             // 글램핑 텐트 둥근 벽의 반지름 (v1.15: 안에 들어가 쉴 수 있게 3 → 6.2로 넓힘)
   TENT_INNER: 6.1,         // 텐트 중심에서 이 거리 안이면 「텐트 안」
-  FESTIVAL_PRICE: 10,      // 🎤 아레나 부스: ✦ 페스티벌 가루 한 개 = 장작 10개
+  FESTIVAL_PRICE: 5,       // 🎤 아레나 부스: ✦ 페스티벌 가루 한 개 = 🪙5 (v1.25: 장작 10 → 코인)
 };
 
 /** 한국 시간 기준 오늘 날짜 (YYYY-MM-DD) — 코인 충전 · 공유 보너스 기준 */
@@ -204,7 +206,7 @@ export const STOVES = TENTS.map((t) => {
 // 무대는 북쪽(캠핑장 쪽)에서 남쪽 객석을 본다. 객석엔 늘 타는 모닥불 9곳 (앞줄 4 · 뒷줄 5), 맨 뒤 열기구 승강장 · 페스티벌 가루 부스
 export const ARENA = {
   x: 0, z: 330,
-  bounds: { minX: -38, maxX: 38, minZ: 304, maxZ: 372 }, // 걸어 다닐 수 있는 객석 마당 (무대 위는 못 올라간다)
+  bounds: { minX: -62, maxX: 62, minZ: 304, maxZ: 372 }, // 걸어 다닐 수 있는 마당 (객석 x ±38 + 양옆 푸드코트 날개 · v1.24). 무대 위는 못 올라간다
   stage: { x: 0, z: 295, w: 30, d: 11, h: 1.6 },          // 무대 (가운데 · 너비 · 깊이 · 바닥 높이). 앞 끝은 z = 300.5
   screen: { x: 0, y: 7.4, z: 291.2, w: 14.4, h: 8.1 },     // 가운데 대형 전광판 (16:9)
   dock: { x: 0, z: 362 },                                  // 열기구 승강장 (아레나 쪽)
@@ -219,6 +221,76 @@ export const ARENA_PITS = [
     .flatMap(([z, xs], row) => xs.map((x) => ({ x, z, row })))
     .map((p, i) => ({ id: `a${i}`, x: p.x, z: p.z, kind: 'arena', label: `아레나 ${['앞줄', '가운데 줄', '뒷줄'][p.row]} 모닥불` })),
 ];
+// 🍢 아레나 푸드코트 (v1.24): 객석 양옆 날개. 서쪽 = 포장마차 야식 골목, 동쪽 = 푸드트럭 줄 (가게는 바깥쪽에서 마당 가운데를 본다)
+//   가운데엔 긴 공용 테이블 · 파라솔 테이블 · 전구 지붕, 객석과 잇는 입구 아치 · 분리수거함. 음식을 사고파는 규칙은 아직 없다 (정책은 나중에)
+export const ARENA_FOOD = {
+  stalls: ['tteok', 'skewer', 'bungeo', 'goguma', 'cotton'].map((variant, i) => ({ kind: 'stall', variant, x: -57, z: 312 + i * 10.5, ry: Math.PI / 2 })),
+  trucks: ['hotdog', 'lemonade', 'coffee', 'pizza', 'potato'].map((variant, i) => ({ kind: 'truck', variant, x: 57.5, z: 312 + i * 10.5, ry: -Math.PI / 2 })),
+  wings: [{ side: -1, x: -48.5, name: '🍢 야식 골목' }, { side: 1, x: 48.5, name: '🚚 푸드트럭' }], // 날개 가운데 x
+  gateX: 40.2, gateZ: 331,  // 입구 아치 (객석 ↔ 날개)
+};
+// 🕺 무대 위에서 놀기 (v1.24): 공연이 없을 때는 무대 양옆 계단으로 올라가 춤추고 놀 수 있다 (공연 30초 전부터는 닫힌다)
+//   무대 바닥 = 전광판 앞 ~ 앞 끝 (높이 1.6m), 계단 = 무대 양옆 (x 18.2 땅 → 15.6 무대 높이), 계단까지는 객석 마당에서 이어지는 옆 통로
+export const STAGE_WALK = {
+  deck: { minX: -15, maxX: 15, minZ: 291.9, maxZ: 300.2, h: 1.6 },
+  lane: { x0: 15, x1: 20.2, minZ: 297.7 },              // 옆 통로 (|x| 15 ~ 20.2, z 297.7 ~ 마당 앞 끝)
+  stair: { foot: 18.2, top: 15.6, minZ: 297.7, maxZ: 299.1 }, // 계단 (|x| 18.2 땅 → 15.6 무대 높이)
+  closeLead: 30000,                                      // 공연 몇 ms 전부터 무대를 닫는지 (밴드가 걸어 들어오는 때와 같게)
+};
+/**
+ * 아레나에서 (x, z)의 바닥 높이. 걸을 수 없는 곳이면 null
+ * @param {boolean} stageOpen 무대가 열려 있는지 (공연 중 · 곧 시작이면 false: 무대 바닥 · 계단 위는 못 간다)
+ */
+export function arenaFloor(x, z, stageOpen = true) {
+  const B = ARENA.bounds, W = STAGE_WALK;
+  if (x >= B.minX && x <= B.maxX && z >= B.minZ && z <= B.maxZ) return 0;
+  const ax = Math.abs(x);
+  if (ax >= W.lane.x0 && ax <= W.lane.x1 && z >= W.lane.minZ && z <= B.minZ) {
+    if (z > W.stair.maxZ) {
+      // 몸(반지름 약 0.35m)이 계단 · 무대 옆면에 파고들지 않게, 바로 옆 땅은 벽처럼 비운다 (v1.24: 계단을 옆에서 스치듯 지나가던 문제)
+      if (ax < W.lane.x0 + 0.45) return null;                                   // 무대 옆면
+      if (z < W.stair.maxZ + 0.5 && ax < W.stair.foot + 0.4) return null;         // 계단 옆면
+      return 0;
+    }
+    const h = W.deck.h * Math.min(1, Math.max(0, (W.stair.foot - ax) / (W.stair.foot - W.stair.top)));
+    if (!stageOpen && h > 0.05) return null;
+    return h;
+  }
+  const d = W.deck;
+  if (stageOpen && x >= d.minX && x <= d.maxX && z >= d.minZ && z <= d.maxZ) return d.h;
+  return null;
+}
+/** 아레나 위치 바로잡기 (서버): 무대 · 계단 · 옆 통로는 그대로, 그 밖은 마당 안으로 */
+export function clampArena(p) {
+  if (arenaFloor(p.x, p.z, true) != null) return;
+  const B = ARENA.bounds;
+  p.x = Math.min(B.maxX, Math.max(B.minX, p.x));
+  p.z = Math.min(B.maxZ, Math.max(B.minZ, p.z));
+}
+// 🍢 푸드코트 메뉴 (v1.25): 가게마다 메뉴 하나. 가게 앞에서 E 한 번 → 코인이 빠지고 손에 든다. 비쌀수록 오래(여러 입) 먹는다
+export const FOODS = {
+  bungeo: { name: '붕어빵', e: '🐟', price: 2, bites: 3 },
+  goguma: { name: '군고구마', e: '🍠', price: 2, bites: 3 },
+  cotton: { name: '솜사탕', e: '🍭', price: 2, bites: 3 },
+  lemonade: { name: '레몬에이드', e: '🍋', price: 2, bites: 3, drink: true },
+  coffee: { name: '따끈한 코코아', e: '☕', price: 2, bites: 3, drink: true },
+  tteok: { name: '떡볶이', e: '🍢', price: 3, bites: 5 },
+  skewer: { name: '닭꼬치', e: '🍗', price: 3, bites: 5 },
+  hotdog: { name: '핫도그', e: '🌭', price: 3, bites: 5 },
+  potato: { name: '회오리 감자', e: '🍟', price: 3, bites: 5 },
+  pizza: { name: '피자 한 조각', e: '🍕', price: 4, bites: 7 },
+};
+const toWorldXZ = (o, lx, lz) => ({ x: o.x + lx * Math.cos(o.ry) + lz * Math.sin(o.ry), z: o.z - lx * Math.sin(o.ry) + lz * Math.cos(o.ry) });
+/** 가게: 메뉴 id(=가게 모양 variant) · 사는 자리(buy, 판매창 앞) */
+export const FOOD_SHOPS = [
+  ...ARENA_FOOD.stalls.map((s) => ({ id: s.variant, kind: 'stall', buy: toWorldXZ(s, 0, 2.1) })),
+  ...ARENA_FOOD.trucks.map((s) => ({ id: s.variant, kind: 'truck', buy: toWorldXZ(s, -0.7, 2.1) })),
+];
+// 💱 환전 NPC (v1.25): 장작 5개 → 🪙1. 캠핑장 동동이(광장 승강장 옆) · 아레나 도토리(승강장 앞 흙길 오른쪽, 무대 신청 부스 맞은편)
+export const EXCHANGE = {
+  camp: { x: 27.2, z: 7.6, ry: -2.2, name: '동동이' },
+  arena: { x: 9, z: 352, ry: -Math.PI / 2 - 0.25, name: '도토리' },
+};
 /** (x, z)가 아레나 안인지 (조금 넉넉하게) */
 export const inArena = (x, z) => x > ARENA.bounds.minX - 20 && x < ARENA.bounds.maxX + 20 && z > ARENA.bounds.minZ - 30 && z < ARENA.bounds.maxZ + 20;
 // 🎈 열기구: 두 대가 엇갈려 오가서 양쪽 승강장 모두 1분마다 출발한다 (서버 시각만으로 모두가 같은 자리를 본다)
@@ -379,4 +451,5 @@ export const EMOTES = [
   { id: 'wow', e: '😮', label: '놀라워요' },
   { id: 'sad', e: '😢', label: '슬퍼요' },
   { id: 'sleepy', e: '😴', label: '졸려요' },
+  { id: 'dance', e: '🕺', label: '춤추기' }, // v1.24: 움직이거나 다른 감정을 누를 때까지 계속 춘다 (무대 위에서 놀기)
 ];
