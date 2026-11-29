@@ -38,6 +38,7 @@ import { ArenaRadio, distanceLevel, showLevel } from './arenaRadio.js';
 import { create as createExchangeBooth } from './elements/molecules/exchange-booth.js';
 import { FOOD_ICON, FOOD_LINES, FOOD_DONE } from './foodIcons.js';
 import { makeFood } from './foodModels.js';
+import { FLAG_SPOTS } from './arenaDecor.js';
 import {
   CFG, PITS, STUMPS, NPC, KEEPER, BOUNDS, RANGE, LOOKS, GUESTBOOK, BOARD, QUESTS, LEGEND_POWDERS, TENTS, FIRES, tentAt, tentLocal, EGG, kstDay, EMOTES, FENCE, GATES, SPOTS, LOUNGE_SEATS, SUNSET, ZONES, zonePath,
   ARENA, ARENA_PITS, BALLOON, TT_SIGN, inArena, STAGE_WALK, arenaFloor, clampArena, FOODS, FOOD_SHOPS, EXCHANGE,
@@ -140,6 +141,7 @@ const crowd = createArenaCrowd(arena.root);
 const fans = createArenaFans(arena.root, [
   ...crowd.list.map((n) => ({ x: n.x, z: n.z, r: 1.6 })), { x: -9.5 + 0.7, z: 342.1, r: 1.6 }, // 이름 있는 사람들 · 음향 콘솔
   { ...ARENA.booth, r: 4 }, { ...ARENA.apply, r: 4 }, { ...ARENA.keeper, r: 4 }, { ...ARENA.dock, r: 7 },
+  ...FLAG_SPOTS.map((f) => ({ x: f.x, z: f.z, r: 1.0 })), // 🚩 페스티벌 깃발 자리
 ], foodGuests(arena.food), { lowSpec });
 const band = createArenaBand(arena.root);
 let pyroKey = -1;

@@ -22,6 +22,126 @@ const BULBS = {
   christmas: ['#ff3b3b', '#ffd23b', '#3bff6e', '#3bb8ff', '#ff7ad9', '#ffffff'],
 };
 
+/** 🚩 깃발 자리 (모든 테마 같음): 흙길 양쪽은 등 사이 · 바깥 가장자리는 뒤쪽 줄과 양 끝 모서리. main.js 가 관객 자리를 피하는 데도 쓴다 */
+export const FLAG_SPOTS = (() => {
+  const out = [];
+  for (const z of [342.5, 347.5, 352.5, 357.5]) for (const sx of [-1, 1]) out.push({ x: ARENA.x + sx * 3.35, z, ry: -sx * (Math.PI / 2 - 0.35) }); // 흙길 양쪽 (천이 길 쪽 · 승강장 쪽을 보게)
+  for (const x of [-50, -38, -26, -14, 14, 26, 38, 50]) out.push({ x: ARENA.x + x, z: 369.5, ry: Math.PI + (x < 0 ? 0.15 : -0.15) }); // 뒤쪽 가장자리 (객석 쪽을 보게)
+  for (const sx of [-1, 1]) out.push({ x: ARENA.x + sx * 44, z: 306.5, ry: -sx * 0.5 }, { x: ARENA.x + sx * 59.5, z: 364, ry: Math.PI + sx * 0.7 }); // 앞 · 뒤 모서리 (마당 가운데를 보게)
+  return out;
+})();
+// 테마마다 깃발 두 가지 (번갈아): 포스터 같은 밤 풍경 그림 + 제목 · 영문 · 한 줄
+const FLAG_STYLE = {
+  clear: [{ title: ['불멍', '아레나'], sub: 'BULMEONG FESTIVAL', line: '매일 밤 · 열기구 타고' }, { title: ['함께', '불멍해요'], sub: 'BULMEONG ARENA', line: '오늘 밤 모닥불 앞에서' }],
+  rain: [{ title: ['우중', '불멍'], sub: 'RAINY NIGHT FESTIVAL', line: '빗소리 들으며 · 불멍 아레나' }, { title: ['비 오는', '밤의 무대'], sub: 'BULMEONG ARENA', line: '우산 쓰고 모닥불 앞으로' }],
+  snow: [{ title: ['설산', '불멍'], sub: 'SNOWY NIGHT FESTIVAL', line: '눈 오는 밤 · 불멍 아레나' }, { title: ['눈 내리는', '불멍 무대'], sub: 'BULMEONG ARENA', line: '패딩 입고 모닥불 앞으로' }],
+  christmas: [{ title: ['메리', '크리스마스'], sub: 'BULMEONG CHRISTMAS', line: '불멍 아레나에서 함께' }, { title: ['불멍', '아레나'], sub: 'MERRY BULMEONG', line: '크리스마스 밤의 무대' }],
+};
+// 테마마다 그림 색: 하늘(위 · 가운데 · 지평선) · 달 · 산 · 언덕
+const FLAG_ART = {
+  clear: { sky: ['#1b2150', '#3c3f7c', '#d98a9c'], glow: '#f6a87c', moon: ['#ffd0a6', '#f2876a'], ridge: '#2b2c5a', ridge2: '#1d1f44', hill: ['#2f6b4a', '#1c4231'] },
+  rain: { sky: ['#182136', '#33486a', '#8aa2bf'], glow: '#b9c9dc', moon: null, ridge: '#1f2c42', ridge2: '#151f31', hill: ['#2b594a', '#18362d'], rain: true },
+  snow: { sky: ['#1a2852', '#4b5d98', '#bfa9d8'], glow: '#e6d6f2', moon: ['#f6f8ff', '#c7d2f2'], ridge: '#2b3a6c', ridge2: '#1f2b55', hill: ['#eef3fb', '#c3cfe6'], snow: true },
+  christmas: { sky: ['#131b3b', '#3a2b64', '#c9526c'], glow: '#f39aa0', moon: null, star: true, ridge: '#232350', ridge2: '#17173a', hill: ['#eef3fb', '#c3cfe6'], snow: true, lights: true },
+};
+/** 깃발 천 모양: 깃대 쪽은 곧고, 위가 바깥으로 둥글게 휘고, 바깥 가장자리는 살짝 볼록 (UV 는 0~1 로 맞춘다) */
+function flagGeometry() {
+  const W = 0.78, H = 3.1;
+  const sh = new THREE.Shape();
+  sh.moveTo(0, 0); sh.lineTo(0, H);
+  sh.quadraticCurveTo(0.08, H + 0.18, W * 0.62, H - 0.12);
+  sh.quadraticCurveTo(W + 0.04, H - 0.4, W, H - 0.85);
+  sh.quadraticCurveTo(W - 0.02, H * 0.4, W - 0.1, 0.18);
+  sh.quadraticCurveTo(W * 0.5, 0.02, 0, 0);
+  const geo = new THREE.ShapeGeometry(sh, 16);
+  const pos = geo.attributes.position, uv = geo.attributes.uv;
+  for (let k = 0; k < pos.count; k++) {
+    const x = pos.getX(k), y = pos.getY(k);
+    uv.setXY(k, x / (W + 0.05), y / (H + 0.1));
+    pos.setZ(k, Math.sin((x / W) * 2.6 + (y / H) * 1.6) * 0.05 * (x / W)); // 바람에 살짝 볼록
+  }
+  geo.computeVertexNormals();
+  // 뒷면: 같은 모양을 뒤집어 감고(앞면이 -z) 그림을 좌우로 뒤집어, 뒤에서 봐도 글씨가 바르게 읽힌다
+  const back = geo.clone(), idx = back.index.array, buv = back.attributes.uv;
+  for (let k = 0; k < idx.length; k += 3) { const t = idx[k]; idx[k] = idx[k + 2]; idx[k + 2] = t; }
+  for (let k = 0; k < buv.count; k++) buv.setX(k, 1 - buv.getX(k));
+  back.computeVertexNormals();
+  return { front: geo, back };
+}
+/** 불멍 로고: 엇갈린 장작 둘 + 세 겹 불꽃 (앱 아이콘과 같은 모양) */
+function drawLogo(c, cx, cy, s) {
+  c.save(); c.translate(cx, cy); c.scale(s, s);
+  c.lineCap = 'round';
+  c.strokeStyle = '#7a4a2a'; c.lineWidth = 16; c.beginPath(); c.moveTo(-44, 46); c.lineTo(44, 22); c.stroke();
+  c.strokeStyle = '#9a6236'; c.beginPath(); c.moveTo(-44, 22); c.lineTo(44, 46); c.stroke();
+  const flame = (w, h, y0, cols) => {
+    const g = c.createLinearGradient(0, y0, 0, y0 - h); cols.forEach((col, i) => g.addColorStop(i / (cols.length - 1), col)); c.fillStyle = g;
+    c.beginPath(); c.moveTo(0, y0 - h); c.bezierCurveTo(w * 0.9, y0 - h * 0.55, w, y0 - h * 0.15, 0, y0); c.bezierCurveTo(-w, y0 - h * 0.15, -w * 0.9, y0 - h * 0.55, 0, y0 - h); c.fill();
+  };
+  flame(40, 96, 34, ['#ff5a14', '#ff9d3c', '#ffd36b']);
+  flame(22, 58, 32, ['#ffd36b', '#fff6d8']);
+  c.restore();
+}
+/** 깃발 천 그림 (포스터 느낌): 노을 진 밤하늘 · 달 · 불꽃놀이 반짝이 · 별 → 흰 제목 · 영문 · 한 줄 · 로고 → 산 · 숲 · 아레나 무대 실루엣 → 언덕과 모닥불 앞 두 사람 */
+function flagTexture(d, theme = 'clear', seed = 1) {
+  const A = FLAG_ART[theme] || FLAG_ART.clear;
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 1024;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const draw = () => {
+    const c = cv.getContext('2d'), W = 256, H = 1024;
+    let r = seed * 9301 + 49297; const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
+    // 하늘
+    const sky = c.createLinearGradient(0, 0, 0, 780); sky.addColorStop(0, A.sky[0]); sky.addColorStop(0.55, A.sky[1]); sky.addColorStop(1, A.sky[2]);
+    c.fillStyle = sky; c.fillRect(0, 0, W, H);
+    const hg = c.createRadialGradient(W / 2, 780, 10, W / 2, 780, 320); hg.addColorStop(0, A.glow + 'aa'); hg.addColorStop(1, A.glow + '00'); c.fillStyle = hg; c.fillRect(0, 420, W, 420);
+    // 별
+    c.fillStyle = '#fff6e6'; for (let i = 0; i < 40; i++) { const x = rnd() * W, y = rnd() * 560, s2 = rnd() * 1.6 + 0.5; c.globalAlpha = 0.4 + rnd() * 0.6; c.beginPath(); c.arc(x, y, s2, 0, 7); c.fill(); } c.globalAlpha = 1;
+    // 달 (또는 크리스마스 큰 별)
+    if (A.moon) { const halo = c.createRadialGradient(72, 132, 50, 72, 132, 96); halo.addColorStop(0, A.moon[0] + '55'); halo.addColorStop(1, A.moon[0] + '00'); c.fillStyle = halo; c.fillRect(0, 30, 180, 200); const mg = c.createLinearGradient(30, 70, 120, 200); mg.addColorStop(0, A.moon[0]); mg.addColorStop(1, A.moon[1]); c.fillStyle = mg; c.beginPath(); c.arc(72, 132, 54, 0, 7); c.fill(); }
+    if (A.star) { c.save(); c.translate(70, 130); c.fillStyle = '#ffd76b'; c.shadowColor = '#ffd76b'; c.shadowBlur = 24; c.beginPath(); for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 - Math.PI / 2, rr = i % 2 ? 18 : 44; c.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } c.closePath(); c.fill(); c.restore(); }
+    // 구름 (비)
+    if (A.rain) { c.fillStyle = 'rgba(200,214,232,0.22)'; for (const [x, y, w] of [[60, 120, 110], [180, 200, 120], [90, 280, 90]]) { c.beginPath(); c.ellipse(x, y, w / 2, 18, 0, 0, 7); c.ellipse(x - w / 4, y - 12, w / 3, 16, 0, 0, 7); c.ellipse(x + w / 5, y - 14, w / 3.2, 18, 0, 0, 7); c.fill(); } }
+    // 불꽃놀이 반짝이
+    const burst = (x, y, rad, col) => { c.strokeStyle = col; c.lineWidth = 1.6; c.lineCap = 'round'; for (let i = 0; i < 18; i++) { const a = (i / 18) * Math.PI * 2, r1 = rad * (0.35 + rnd() * 0.15); c.globalAlpha = 0.85; c.beginPath(); c.moveTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1); c.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad); c.stroke(); c.fillStyle = col; c.beginPath(); c.arc(x + Math.cos(a) * (rad + 4), y + Math.sin(a) * (rad + 4), 1.6, 0, 7); c.fill(); } c.globalAlpha = 1; };
+    if (!A.rain) { burst(196, 90, 34, '#ffe3a6'); burst(214, 250, 26, '#fff1d6'); burst(46, 300, 22, '#ffd2b0'); burst(150, 34, 16, '#fff6e6'); }
+    // 제목 · 영문 · 한 줄 (흰 굵은 글씨, 가운데)
+    c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillStyle = '#ffffff';
+    const F = (sz, wt = 800) => `${wt} ${sz}px Moneygraphy, "Apple SD Gothic Neo", sans-serif`;
+    c.shadowColor = 'rgba(20,16,50,0.45)'; c.shadowBlur = 8;
+    let y = 420;
+    for (const t of d.title) { let sz = 66; c.font = F(sz); while (c.measureText(t).width > 224 && sz > 30) { sz -= 2; c.font = F(sz); } c.fillText(t, W / 2, y); y += sz * 1.08; }
+    c.shadowBlur = 0;
+    c.font = F(17, 700); c.globalAlpha = 0.95; c.fillText(d.sub.split('').join(String.fromCharCode(8202)), W / 2, y + 6);
+    c.font = F(15, 500); c.globalAlpha = 0.85; c.fillText(d.line, W / 2, y + 32); c.globalAlpha = 1;
+    drawLogo(c, W / 2, 330, 0.5);
+    // 비 줄기 · 눈송이 (제목 위에 살짝)
+    if (A.rain) { c.strokeStyle = 'rgba(220,232,248,0.35)'; c.lineWidth = 1.2; for (let i = 0; i < 70; i++) { const x = rnd() * W, y0 = rnd() * 860; c.beginPath(); c.moveTo(x, y0); c.lineTo(x - 5, y0 + 18); c.stroke(); } }
+    if (A.snow) { c.fillStyle = 'rgba(255,255,255,0.8)'; for (let i = 0; i < 60; i++) { c.beginPath(); c.arc(rnd() * W, rnd() * 860, rnd() * 2 + 0.8, 0, 7); c.fill(); } }
+    // 먼 산 · 아레나 무대 실루엣 · 숲
+    c.fillStyle = A.ridge; c.beginPath(); c.moveTo(0, 790); c.lineTo(0, 700); c.quadraticCurveTo(60, 640, 120, 690); c.quadraticCurveTo(190, 630, 256, 670); c.lineTo(256, 790); c.fill();
+    const sx0 = 70, top = 690; // 무대: 탑 둘(오두막 지붕) · 트러스 · 빛나는 전광판
+    c.fillStyle = A.ridge2;
+    for (const tx of [sx0, sx0 + 104]) { c.fillRect(tx, top, 14, 120); c.beginPath(); c.moveTo(tx - 9, top + 2); c.lineTo(tx + 7, top - 16); c.lineTo(tx + 23, top + 2); c.fill(); c.fillStyle = '#ffd27a'; c.fillRect(tx + 3, top + 6, 8, 6); c.fillStyle = A.ridge2; }
+    c.fillRect(sx0, top + 18, 118, 6);
+    const sg = c.createLinearGradient(0, top + 30, 0, top + 80); sg.addColorStop(0, '#9fd3ff'); sg.addColorStop(1, '#f6b0d4'); c.fillStyle = sg; c.fillRect(sx0 + 22, top + 30, 74, 46);
+    c.fillStyle = A.ridge2; c.fillRect(sx0 - 6, top + 86, 130, 30);
+    c.globalAlpha = 0.25; c.fillStyle = '#ffe9b0'; for (const bx of [sx0 + 30, sx0 + 60, sx0 + 88]) { c.beginPath(); c.moveTo(bx, top + 24); c.lineTo(bx - 26, top - 120); c.lineTo(bx + 4, top - 120); c.fill(); } c.globalAlpha = 1;
+    c.fillStyle = A.ridge2; for (let i = 0; i < 9; i++) { const tx = i * 31 + (i % 2) * 8, th = 50 + (i * 37) % 40; c.beginPath(); c.moveTo(tx - 14, 820); c.lineTo(tx, 820 - th); c.lineTo(tx + 14, 820); c.fill(); }
+    if (A.lights) { const cols = ['#ff4a4a', '#ffd23b', '#4aff7a', '#7ac8ff']; for (let i = 0; i < 22; i++) { const x = 6 + i * 11.4, yy = 760 + Math.sin(i * 0.7) * 10; c.fillStyle = cols[i % 4]; c.beginPath(); c.arc(x, yy, 2.4, 0, 7); c.fill(); } }
+    // 언덕 · 모닥불 앞 두 사람
+    const hl = c.createLinearGradient(0, 820, 0, H); hl.addColorStop(0, A.hill[0]); hl.addColorStop(1, A.hill[1]);
+    c.fillStyle = hl; c.beginPath(); c.moveTo(0, H); c.lineTo(0, 860); c.quadraticCurveTo(W / 2, 790, W, 860); c.lineTo(W, H); c.fill();
+    const fg = c.createRadialGradient(128, 930, 2, 128, 930, 70); fg.addColorStop(0, 'rgba(255,170,80,0.7)'); fg.addColorStop(1, 'rgba(255,170,80,0)'); c.fillStyle = fg; c.fillRect(40, 860, 180, 140);
+    c.fillStyle = '#ffb04a'; c.beginPath(); c.moveTo(128, 914); c.quadraticCurveTo(138, 930, 128, 938); c.quadraticCurveTo(118, 930, 128, 914); c.fill();
+    c.fillStyle = '#ffe08a'; c.beginPath(); c.moveTo(128, 924); c.quadraticCurveTo(133, 932, 128, 937); c.quadraticCurveTo(123, 932, 128, 924); c.fill();
+    const person = (x, col) => { c.fillStyle = col; c.beginPath(); c.ellipse(x, 934, 10, 14, 0, 0, 7); c.fill(); c.fillStyle = '#2a2430'; c.beginPath(); c.arc(x, 914, 7, 0, 7); c.fill(); };
+    person(100, '#e2603e'); person(156, '#f2efe6');
+    tex.needsUpdate = true;
+  };
+  draw(); document.fonts?.ready?.then(draw);
+  return tex;
+}
+
 let caneTex = null;
 function caneTexture() {
   if (caneTex) return caneTex;
@@ -183,7 +303,7 @@ function buildSet(id, root, colliders) {
       peak: (x, y, z) => { emblem(FLAME, x, y + 0.2, z, 1.0, '#ff9a3c', 1.8); emblem(FLAME, x, y + 0.05, z + 0.15, 0.55, '#ffe08a', 2.0); },
       ground: (x, z, i) => { hay(x, z, i * 0.4); if (i % 2 === 0) { const g = sub(x, 0.55, z); lantern(g, 0.25, '#ffb04a'); } },
       small: (x, z) => { const g = sub(x, 0, z); put(g, new THREE.CylinderGeometry(0.03, 0.03, 0.9, 4), M.wood, 0, 0.45, 0); lantern(g, 1.05, '#ffcf85'); g.scale.setScalar(0.8); },
-      corner: (x, z, sx) => sign(x, z, sx * -0.35, '🔥 불멍 페스티벌'),
+      corner: (x, z, sx) => { hay(x, z, 0.3); hay(x + 0.2, z, -0.2, 0.55); hay(x - sx * 1.3, z + 0.5, 0.9); torch(x + sx * 1.1, z - 0.3); torch(x - sx * 0.4, z + 1.2, 1.6); const l = sub(x + 0.1, 1.1, z); lantern(l, 0.25, '#ffb04a'); },
       aisle: (x, z) => { const g = sub(x, 0, z); put(g, new THREE.CylinderGeometry(0.04, 0.05, 1.6, 5), M.wood, 0, 0.8, 0); put(g, new THREE.BoxGeometry(0.35, 0.04, 0.04), M.wood, 0.15, 1.6, 0); put(g, new THREE.CylinderGeometry(0.006, 0.006, 0.2, 3), M.wire, 0.3, 1.5, 0); put(g, new THREE.CylinderGeometry(0.07, 0.07, 0.04, 8), M.wire, 0.3, 1.43, 0); put(g, new THREE.CylinderGeometry(0.07, 0.07, 0.04, 8), M.wire, 0.3, 1.07, 0); lamps.push({ x: x + 0.3, y: 1.25, z, r: 0.155, sy: 1.2, c: '#ffb04a' }); }, // 종이 등 (켜지는 등)
       side: (x, z) => { planter(x, z); torch(x + 1.2, z + 0.4); torch(x - 1.2, z + 0.4); },
       back: (x, z, sx) => { sign(x, z, sx * 0.5, '📸 불멍 포토존', { bg: '#ffe7c2' }); hay(x + sx * 1.6, z + 1.2, 0.3); hay(x - sx * 0.2, z + 1.5, -0.2); },
@@ -253,6 +373,23 @@ function buildSet(id, root, colliders) {
   for (const sx of [-1, 1]) {
     T.side(ARENA.x + sx * 33, 313); T.side(ARENA.x + sx * 34, 344);
     T.back(ARENA.x + sx * 31, 366, sx);
+  }
+
+  // ⑫ 🚩 페스티벌 깃발 (v1.26): 위가 둥글게 휜 세로 배너 깃발 — 승강장 ↔ 객석 흙길 양쪽(등 사이)과 아레나 바깥 가장자리. 테마 색
+  {
+    const FL = FLAG_STYLE[id];
+    const texs = FL.map((d, k) => flagTexture(d, id, k + 3));
+    const mats = texs.map((t) => new THREE.MeshToonMaterial({ map: t, side: THREE.FrontSide, emissive: new THREE.Color('#ffffff'), emissiveMap: t, emissiveIntensity: 0.28 }));
+    const cloth = flagGeometry();
+    const poleMat = toon('#26232a');
+    FLAG_SPOTS.forEach((f, i) => {
+      const g = sub(f.x, 0, f.z, f.ry);
+      put(g, new THREE.SphereGeometry(0.34, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), poleMat, 0, 0, 0).scale.set(1, 0.42, 1); // 검은 둥근 물통 받침
+      put(g, new THREE.CylinderGeometry(0.05, 0.05, 0.25, 8), poleMat, 0, 0.2, 0);
+      put(g, new THREE.CylinderGeometry(0.018, 0.022, 3.75, 6), poleMat, 0, 2.0, 0);
+      put(g, cloth.front, mats[i % mats.length], 0.02, 0.62, 0.004); put(g, cloth.back, mats[i % mats.length], 0.02, 0.62, -0.004);
+      block({ x: f.x, z: f.z, r: 0.4 });
+    });
   }
 
   bake(group);
