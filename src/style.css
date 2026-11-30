@@ -22,6 +22,30 @@ html, body {
   position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
   z-index: 20; background: radial-gradient(ellipse at center, rgba(10, 12, 40, 0.15), rgba(5, 6, 20, 0.55));
 }
+/* 🏕️ 입장 화면 배경 (v1.26.4): 월드는 「입장」을 누른 뒤에 만든다 — 그 전에는 게임에서 찍은 노을 캠핑장 그림 */
+#join { background: #241c44; }
+#join > :not(.join-bg) { position: relative; z-index: 1; }
+.join-bg { position: absolute; inset: 0; overflow: hidden; z-index: 0; }
+.join-bg::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(10, 12, 40, 0.1), rgba(5, 6, 20, 0.5)); }
+/* 한 장이 천천히 줌아웃되는 동안 다음 장이 위로 겹쳐 서서히 나타난다 (transform · opacity 만 써서 월드를 만드느라 바쁠 때도 부드럽다) */
+.join-slide { position: absolute; inset: 0; background: center / cover no-repeat; opacity: 0; transition: opacity 2s ease; will-change: opacity, transform; animation: joinZoom 11s linear forwards; }
+.join-slide.on { opacity: 1; }
+@keyframes joinZoom { from { transform: scale(1.16) translate(var(--dx, 0), var(--dy, 0)); } to { transform: scale(1.02) translate(0, 0); } }
+@media (prefers-reduced-motion: reduce) { .join-slide { animation: none; } }
+#join.loading .join-wrap { display: none; }
+#join.loading { align-items: center; justify-content: center; }
+.load-box { margin: auto; }
+.load-box { display: flex; flex-direction: column; align-items: center; gap: 12px; color: #fff3dd; text-align: center; animation: pop .5s cubic-bezier(.2, 1.4, .4, 1); }
+.load-box.hidden { display: none; }
+.load-logo { width: 72px; height: 72px; border-radius: 20px; box-shadow: 0 0 40px rgba(255, 154, 60, .45); }
+.load-title { font-size: 26px; letter-spacing: .5px; text-shadow: 0 2px 12px rgba(0, 0, 0, .6); }
+.load-bar { position: relative; width: min(320px, 72vw); height: 12px; border-radius: 999px; background: rgba(20, 12, 30, .55); border: 1.5px solid rgba(255, 230, 200, .35); overflow: hidden; }
+/* 바는 transform 으로만 움직인다 — 월드를 만드느라 바쁜 동안에도 반짝임 애니메이션은 멈추지 않는다 */
+.load-fill { position: absolute; inset: 0; transform-origin: left center; transform: scaleX(0); background: linear-gradient(90deg, #ff9a3c, #ffd27a); border-radius: inherit; transition: transform .35s ease; }
+.load-shine { position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .45), transparent); width: 40%; animation: loadShine 1.2s linear infinite; }
+@keyframes loadShine { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+.load-label { font-size: 15px; opacity: .9; text-shadow: 0 1px 8px rgba(0, 0, 0, .7); min-height: 20px; }
+@media (prefers-reduced-motion: reduce) { .load-shine { animation: none; display: none; } }
 .card {
   background: var(--cream); border-radius: 28px; padding: 26px 28px;
   box-shadow: var(--shadow); border: 3px solid #f1dfba;

@@ -16,13 +16,14 @@ const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') 
 const write = (v) => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* 저장 못 해도 이번엔 동작 */ } };
 
 /** 그래픽 가속이 꺼져 CPU 로 그리는 브라우저인지 (SwiftShader · llvmpipe · Microsoft Basic Render) */
-export function softwareGL() {
+// ⚡ v1.26.3: 게임 화면의 WebGL(gl)을 받아서 본다 — 확인만을 위해 WebGL 을 하나 더 만들면 윈도우에선 그것만으로 첫 로딩이 느려진다
+export function softwareGL(given = null) {
   try {
-    const gl = document.createElement('canvas').getContext('webgl');
+    const gl = given || document.createElement('canvas').getContext('webgl');
     if (!gl) return true;
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const r = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    if (!given) gl.getExtension('WEBGL_lose_context')?.loseContext();
     return /swiftshader|llvmpipe|softpipe|basic render|software/i.test(r);
   } catch { return false; }
 }
@@ -31,11 +32,11 @@ export function softwareGL() {
  * @param {{ isTouch: boolean }} o
  * @returns {{ mode: 'auto'|'high'|'mid'|'low', level: 'high'|'mid'|'low', soft: boolean, top: string }}
  */
-export function initQuality({ isTouch }) {
+export function initQuality({ isTouch, gl = null }) {
   const s = read();
   const top = isTouch ? 'mid' : 'high'; // 휴대폰 · 태블릿은 보통이 가장 높은 단계
   const clamp = (l) => (LEVELS.indexOf(l) < LEVELS.indexOf(top) ? top : l);
-  const soft = softwareGL();
+  const soft = softwareGL(gl);
   const q = new URLSearchParams(location.search).get('gfx'); // 점검용: ?gfx=high|mid|low
   const mode = LEVELS.includes(q) ? q : ['auto', ...LEVELS].includes(s.mode) ? s.mode : 'auto';
   let level = mode !== 'auto' ? mode : LEVELS.includes(s.auto) ? s.auto : top;

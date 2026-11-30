@@ -16,7 +16,7 @@ const FULLSCREEN_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = pr
  * @param {{ scene: THREE.Scene, camera: THREE.Camera, lowSpec?: boolean }} o lowSpec: 휴대폰(터치) — 픽셀 예산 · 멀티샘플을 낮춘다
  * @returns {{ renderer, composer, bloom, grade, renderPR, resize(w, h) }}
  */
-export function createRender({ scene, camera, lowSpec = false, quality = null }) {
+export function createRender({ scene, camera, lowSpec = false, quality = null, canvas, context }) {
   // 화질 (src/quality.js PRESET): 없으면 예전처럼 lowSpec 으로 (실험실)
   const Q = { pixels: lowSpec ? 2.2e6 : 3.2e6, maxPR: MAX_PR, samples: lowSpec ? 2 : 4, bloomDiv: 2, ...(quality || {}) };
   const renderPR = (w = innerWidth, h = innerHeight) => Math.max(0.75, Math.min(devicePixelRatio, Q.maxPR, Math.sqrt(Q.pixels / (w * h))));
@@ -24,7 +24,8 @@ export function createRender({ scene, camera, lowSpec = false, quality = null })
   // alpha: TV 화면 자리만 투명하게 뚫어서, 캔버스 '뒤'에 있는 유튜브 영상이 보이게 한다 (앞의 물체가 영상을 제대로 가림)
   // antialias 는 끈다: 장면은 composer 의 별도 버퍼에 그려서 캔버스 안티에일리어싱은 효과 없이 메모리·대역폭만 쓴다
   // powerPreference 는 기본값: 'high-performance' 는 외장 GPU를 강제로 깨워 노트북을 뜨겁게 한다
-  const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true });
+  // canvas · context: 게임은 화질 확인에 쓴 WebGL 을 그대로 넘겨 하나만 만든다 (v1.26.3)
+  const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, ...(canvas && context ? { canvas, context } : {}) });
   renderer.setClearColor(0x000000, 1);
   renderer.setPixelRatio(renderPR());
   renderer.setSize(innerWidth, innerHeight);

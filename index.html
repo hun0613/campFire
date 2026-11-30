@@ -15,12 +15,15 @@
   <link rel="preload" href="/fonts/Moneygraphy-Rounded.otf" as="font" type="font/otf" crossorigin />
   <link rel="stylesheet" href="/src/tokens.css" />
   <link rel="stylesheet" href="/src/style.css" />
+  <link rel="preload" href="/join/campfire.jpg" as="image" />
 </head>
 <body>
   <div id="app"></div>
 
   <!-- 입장 화면 -->
   <div id="join" class="overlay">
+    <!-- 🏕️ 배경 일러스트 (v1.26.4): 천천히 줌아웃되며 여러 장이 크로스 디졸브 — scripts/join-art.html 에서 그린다 -->
+    <div id="joinBg" class="join-bg" aria-hidden="true"></div>
     <div class="join-wrap">
     <div class="card preview-card">
       <canvas id="previewCanvas"></canvas>
@@ -40,12 +43,19 @@
       <div class="field"><label>옷 색</label><div class="swatches" data-key="shirt"></div></div>
       <div class="field"><label>바지</label><div class="swatches" data-key="pants"></div></div>
       <div class="field"><label>모자</label><div class="choices" data-key="hat"></div></div>
-      <button id="joinBtn" class="btn" disabled>서버 연결 중…</button>
+      <button id="joinBtn" class="btn" disabled>준비 중…</button>
       <button class="install-btn link-btn hidden" data-icon="install">홈 화면에 앱으로 설치하기 <small>전체 화면으로 즐겨요</small></button>
       <div id="lanInfo" class="lan hidden"></div>
       <div class="hint pc-only">WASD 이동 · Shift 달리기 · E 상호작용 · 마우스 드래그 시점 · 휠 줌 · Enter 채팅</div>
       <div class="hint touch-only">화면 왼쪽 아래 이동 · 나머지 화면 드래그 시점 · 두 손가락 줌 · 버튼 상호작용 · <span class="ico-chip" data-icon="chat"></span> 채팅</div>
     </div>
+    </div>
+    <!-- 🏕️ 입장 로딩 (v1.26.4): 「입장」을 누르면 월드를 만드는 동안 보여 준다 -->
+    <div id="loadBox" class="load-box hidden" role="status" aria-live="polite">
+      <img class="load-logo" src="/icon-192.png" alt="" width="72" height="72">
+      <div class="load-title">불멍 캠핑장</div>
+      <div class="load-bar"><div id="loadFill" class="load-fill"></div><div class="load-shine"></div></div>
+      <div id="loadLabel" class="load-label">캠핑장으로 가는 중…</div>
     </div>
   </div>
 

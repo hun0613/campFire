@@ -54,6 +54,143 @@ const store = {
 initPWA();
 fillIcons();
 
+// ---------------------------------------------------------------- 🏕️ 입장 화면 먼저 (v1.26.4)
+// 예전에는 월드(캠핑장 · 숲길 · 아레나)를 다 만든 뒤에야 캐릭터 선택창이 움직였다 — 느린 PC(특히 윈도우)에선 몇 초씩 굳었다.
+// 이제 입장 화면(일러스트 배경 + 캐릭터 미리보기)만 먼저 띄우고, 「입장」을 누르면 로딩바를 보여 주며 월드를 만든다.
+// 월드 · 셰이더 준비가 끝나면 서버에 입장한다 (무료 서버는 입장 화면이 뜰 때 미리 깨워 둔다)
+if (isTouch) document.body.classList.add('touch');
+const sound = new Sound();
+// 공개 서버일 때만 '친구에게 주소 공유' 안내를 띄운다
+fetch('/api/info').then((r) => r.json()).then(({ urls, public: isPublic }) => {
+  if (!isPublic || !urls?.length) return;
+  const html = `🔗 친구에게<br><b>${urls[0]}</b><br>주소를 보내면 같은 캠핑장에서 만나요`;
+  $('lanInfo').innerHTML = html;
+  $('lanInfo').classList.remove('hidden');
+  $('lanHelp').innerHTML = html;
+  $('lanHelp').classList.remove('hidden');
+}).catch(() => {});
+const look = store.get('look', null) || {
+  skin: LOOKS.skin[0],
+  hair: LOOKS.hair[Math.floor(Math.random() * LOOKS.hair.length)],
+  shirt: LOOKS.shirt[Math.floor(Math.random() * LOOKS.shirt.length)],
+  pants: LOOKS.pants[0],
+  hat: 'straw',
+};
+$('nameInput').value = store.get('name', '');
+const preview = new Preview($('previewCanvas'));
+preview.setLook(look);
+const syncName = () => { $('previewName').textContent = $('nameInput').value.trim() || '캠퍼'; };
+$('nameInput').addEventListener('input', syncName);
+syncName();
+document.querySelectorAll('.swatches').forEach((box) => {
+  const key = box.dataset.key;
+  for (const c of LOOKS[key]) {
+    const s = document.createElement('div');
+    s.className = `swatch${look[key] === c ? ' sel' : ''}`;
+    s.style.background = c;
+    s.onclick = () => {
+      look[key] = c;
+      box.querySelectorAll('.swatch').forEach((x) => x.classList.remove('sel'));
+      s.classList.add('sel');
+      sound.init(); sound.pop();
+      preview.setLook(look);
+    };
+    box.appendChild(s);
+  }
+});
+document.querySelectorAll('.choices').forEach((box) => {
+  for (const h of LOOKS.hat) {
+    const s = document.createElement('div');
+    s.className = `choice${look.hat === h.id ? ' sel' : ''}`;
+    s.textContent = h.name;
+    s.onclick = () => {
+      look.hat = h.id;
+      box.querySelectorAll('.choice').forEach((x) => x.classList.remove('sel'));
+      s.classList.add('sel');
+      sound.init(); sound.pop();
+      preview.setLook(look);
+    };
+    box.appendChild(s);
+  }
+});
+
+// 입장 버튼이 카드 아래에 붙어 있는지(sticky) 확인해 표시: 붙어 있을 때만 아래 내용을 가린다
+{
+  const card = document.querySelector('.join-card'), jb = $('joinBtn');
+  const end = document.createElement('div'); jb.after(end);
+  const sync = () => jb.classList.toggle('stuck', end.getBoundingClientRect().top - jb.getBoundingClientRect().bottom > 1);
+  card.addEventListener('scroll', sync, { passive: true });
+  addEventListener('resize', sync);
+  new ResizeObserver(sync).observe(card);
+  requestAnimationFrame(sync);
+}
+$('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoin(); });
+// 🏕️ 입장 화면 배경: 일러스트 5장이 천천히 줌아웃되며 크로스 디졸브 (첫 장은 index.html 에서 미리 받는다)
+{
+  const ART = ['campfire', 'stars', 'lanterns', 'festival', 'snow'];
+  const DRIFT = [['-2%', '1.5%'], ['2%', '-1%'], ['-1.5%', '-1.5%'], ['1.5%', '1.5%'], ['0%', '-2%']]; // 장마다 줌아웃 방향을 조금씩 다르게
+  const box = $('joinBg');
+  const ready = new Set();
+  const load = (n) => { const img = new Image(); img.onload = () => ready.add(n); img.src = `/join/${n}.jpg`; };
+  let k = 0, cur = null;
+  const show = (n) => {
+    const d = document.createElement('div');
+    d.className = 'join-slide';
+    d.style.backgroundImage = `url(/join/${n}.jpg)`;
+    const [dx, dy] = DRIFT[ART.indexOf(n)]; d.style.setProperty('--dx', dx); d.style.setProperty('--dy', dy);
+    box.appendChild(d);
+    requestAnimationFrame(() => requestAnimationFrame(() => d.classList.add('on')));
+    const old = cur; cur = d;
+    if (old) setTimeout(() => old.remove(), 2300);
+  };
+  show(ART[0]);
+  setTimeout(() => ART.slice(1).forEach(load), 1500); // 나머지는 첫 화면이 뜬 뒤 천천히 받는다
+  const timer = setInterval(() => {
+    if ($('join').classList.contains('hidden')) { clearInterval(timer); box.replaceChildren(); return; } // 들어가면 멈추고 비운다
+    for (let t = 1; t <= ART.length; t++) { const n = ART[(k + t) % ART.length]; if (n === ART[0] || ready.has(n)) { k = (k + t) % ART.length; show(n); break; } }
+  }, 7000);
+}
+let joinPicked = null;
+const joinGate = new Promise((r) => { joinPicked = r; });
+let joinRequested = false;
+function doJoin() {
+  const btn = $('joinBtn');
+  if (joinRequested) return;
+  joinRequested = true;
+  btn.disabled = true;
+  btn.textContent = '입장 중…';
+  sound.init();
+  store.set('name', $('nameInput').value.trim());
+  store.set('look', look);
+  $('join').classList.add('loading');
+  $('loadBox').classList.remove('hidden');
+  preview.dispose(); // 미리보기 그리기를 멈춰 월드 만들기에 힘을 몰아준다
+  setLoad(4, '캠핑장으로 가는 중…');
+  joinPicked();
+}
+function setLoad(p, label) {
+  $('loadFill').style.transform = `scaleX(${Math.max(0, Math.min(1, p / 100))})`;
+  if (label) $('loadLabel').textContent = label;
+}
+/** 로딩바를 올리고 한 번 화면에 그려지게 쉰다 (월드 만들기는 한 덩어리라 사이사이에서만 바가 움직인다) */
+const loadStep = (p, label) => { setLoad(p, label); return new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); };
+$('joinBtn').onclick = doJoin;
+$('joinBtn').disabled = false;
+$('joinBtn').textContent = '캠핑장 입장 🏕️';
+{ // 화면을 껐다 켜서 다시 접속한 경우: 입장 화면 없이 바로 들어간다
+  let auto = false;
+  try { auto = sessionStorage.getItem('autojoin') === '1'; sessionStorage.removeItem('autojoin'); } catch { /* 무시 */ }
+  if (auto) {
+    doJoin();
+    // 자동 입장은 터치 없이 일어나서 소리가 잠겨 있다. 처음 화면을 누를 때 소리를 켠다
+    // (iOS 는 pointerdown 을 「사용자가 누름」으로 쳐 주지 않을 때가 있어 touchend · click 에서도)
+    const wake = () => { sound.init(); for (const t of ['pointerdown', 'touchend', 'click', 'keydown']) removeEventListener(t, wake, true); };
+    for (const t of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(t, wake, { capture: true });
+  }
+}
+await joinGate; // ⏸️ 「입장」을 누를 때까지 여기서 기다린다
+await loadStep(8, '캠핑장을 펼치는 중…');
+
 // 간판 글꼴이 준비된 뒤 월드를 만든다
 await Promise.race([Promise.all([document.fonts.load('64px Moneygraphy'), document.fonts.load('64px MatrixMonoScreen')]), new Promise((r) => setTimeout(r, 2500))]);
 
@@ -70,9 +207,12 @@ const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 15
 
 // 렌더러 + 후처리(픽셀 정리 → 빛 번짐 → 색감)는 src/render.js — 실험실(lab)과 같은 설정
 // 🖥️ 화질 (v1.22.8): 높음(예전 PC) · 보통(휴대폰) · 가벼움 + 자동. 풀 · 꽃 밀도 같은 「처음 만들 때」 설정은 보통 이하면 휴대폰처럼
-const gfx = initQuality({ isTouch });
+// ⚡ 게임 화면의 WebGL 을 먼저 만들어 화질 확인(그래픽 가속이 꺼졌는지)에도 같이 쓴다 — WebGL 을 두 번 만들지 않게 (v1.26.3)
+const glCanvas = document.createElement('canvas');
+const glCtx = glCanvas.getContext('webgl2', { alpha: true, antialias: false, depth: true, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false });
+const gfx = initQuality({ isTouch, gl: glCtx });
 const lowSpec = isTouch || gfx.level !== 'high';
-const view3d = createRender({ scene, camera, lowSpec, quality: PRESET[gfx.level] });
+const view3d = createRender({ scene, camera, lowSpec, quality: PRESET[gfx.level], canvas: glCtx ? glCanvas : undefined, context: glCtx || undefined });
 const { renderer, composer, bloom, grade } = view3d;
 $('app').appendChild(renderer.domElement);
 
@@ -92,11 +232,15 @@ addEventListener('resize', resize);
 resize();
 
 // ---------------------------------------------------------------- 월드
+await loadStep(14, '숲길에 풀과 꽃을 심는 중…');
 const world = buildWorld(scene, { lowSpec });
+await loadStep(45, '모닥불 자리를 만드는 중…');
 const pits = new Map(FIRES.map((d) => [d.id, new FirePit(d, scene, shared)])); // 바깥 화로 + 텐트 화로
 const pitList = [...pits.values()];
 // 🎤 불멍 아레나 (v1.23): 무대 · 객석 마당 · 승강장 · 열기구. 객석 모닥불(늘 탄다)은 아레나와 함께 숨기고 보인다
+await loadStep(52, '불멍 아레나를 세우는 중…');
 const arena = new Arena(scene, { lowSpec });
+await loadStep(68, '캠퍼들을 깨우는 중…');
 // 📦 아레나 창고지기 콩이: 캠핑장 보리의 창고와 같은 창고 (아레나와 함께 숨기고 보인다)
 const arenaKeeper = new Character({ skin: '#ffe0c7', hair: '#c9772f', shirt: '#e0b43a', pants: '#5a4330', hat: 'cap' }, { name: `📦 ${ARENA.keeper.name} · 아레나 창고지기`, kind: 'npc' });
 arenaKeeper.root.position.set(ARENA.keeper.x, 0, ARENA.keeper.z);
@@ -153,7 +297,6 @@ const zonePits = () => pitList.filter((p) => isArenaPit(p) === (state.zone === '
 const glowFx = new Particles(scene, shared, { max: 5000, additive: true });
 const softFx = new Particles(scene, shared, { max: 1500, additive: false });
 const effects = new Effects(glowFx, softFx, scene);
-const sound = new Sound();
 const radio = new ArenaRadio(sound, { lite: isTouch }); // 📻 아레나 대기 음악 (공연이 없을 때)
 const radioDir = new THREE.Vector3();
 // 휴대폰은 손으로 누른 순간에만 소리를 틀 수 있다 → 누를 때마다(잠금이 풀릴 때까지) 한 번 틀었다 멈춰 둔다
@@ -323,74 +466,6 @@ function devicePid() {
   }
   return pid;
 }
-const look = store.get('look', null) || {
-  skin: LOOKS.skin[0],
-  hair: LOOKS.hair[Math.floor(Math.random() * LOOKS.hair.length)],
-  shirt: LOOKS.shirt[Math.floor(Math.random() * LOOKS.shirt.length)],
-  pants: LOOKS.pants[0],
-  hat: 'straw',
-};
-$('nameInput').value = store.get('name', '');
-const preview = new Preview($('previewCanvas'));
-preview.setLook(look);
-const syncName = () => { $('previewName').textContent = $('nameInput').value.trim() || '캠퍼'; };
-$('nameInput').addEventListener('input', syncName);
-syncName();
-document.querySelectorAll('.swatches').forEach((box) => {
-  const key = box.dataset.key;
-  for (const c of LOOKS[key]) {
-    const s = document.createElement('div');
-    s.className = `swatch${look[key] === c ? ' sel' : ''}`;
-    s.style.background = c;
-    s.onclick = () => {
-      look[key] = c;
-      box.querySelectorAll('.swatch').forEach((x) => x.classList.remove('sel'));
-      s.classList.add('sel');
-      sound.init(); sound.pop();
-      preview.setLook(look);
-    };
-    box.appendChild(s);
-  }
-});
-document.querySelectorAll('.choices').forEach((box) => {
-  for (const h of LOOKS.hat) {
-    const s = document.createElement('div');
-    s.className = `choice${look.hat === h.id ? ' sel' : ''}`;
-    s.textContent = h.name;
-    s.onclick = () => {
-      look.hat = h.id;
-      box.querySelectorAll('.choice').forEach((x) => x.classList.remove('sel'));
-      s.classList.add('sel');
-      sound.init(); sound.pop();
-      preview.setLook(look);
-    };
-    box.appendChild(s);
-  }
-});
-
-function doJoin() {
-  const btn = $('joinBtn');
-  if (btn.disabled || state.myId) return;
-  btn.disabled = true;
-  btn.textContent = '입장 중…';
-  sound.init();
-  const name = $('nameInput').value.trim();
-  store.set('name', name);
-  store.set('look', look);
-  net.send({ t: 'join', name, look, pid: devicePid(), save: store.get('save', null), quota: store.get('quota', null) });
-}
-$('joinBtn').onclick = doJoin;
-// 입장 버튼이 카드 아래에 붙어 있는지(sticky) 확인해 표시: 붙어 있을 때만 아래 내용을 가린다
-{
-  const card = document.querySelector('.join-card'), jb = $('joinBtn');
-  const end = document.createElement('div'); jb.after(end);
-  const sync = () => jb.classList.toggle('stuck', end.getBoundingClientRect().top - jb.getBoundingClientRect().bottom > 1);
-  card.addEventListener('scroll', sync, { passive: true });
-  addEventListener('resize', sync);
-  new ResizeObserver(sync).observe(card);
-  requestAnimationFrame(sync);
-}
-$('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoin(); });
 
 $('helpBtn').onclick = () => $('help').classList.remove('hidden');
 
@@ -530,33 +605,19 @@ $('soundBtn').onclick = (e) => {
 };
 
 // ---------------------------------------------------------------- 네트워크
+await loadStep(78, '캠핑장 문을 여는 중…');
 const net = new Net();
 net.on('theme', (m) => applyTheme(m.theme)); // 🌦️ 날씨 · 이벤트로 테마가 바뀌었다
 
-// 공개 서버일 때만 '친구에게 주소 공유' 안내를 띄운다
-fetch('/api/info').then((r) => r.json()).then(({ urls, public: isPublic }) => {
-  if (!isPublic || !urls?.length) return;
-  const html = `🔗 친구에게<br><b>${urls[0]}</b><br>주소를 보내면 같은 캠핑장에서 만나요`;
-  $('lanInfo').innerHTML = html;
-  $('lanInfo').classList.remove('hidden');
-  $('lanHelp').innerHTML = html;
-  $('lanHelp').classList.remove('hidden');
-}).catch(() => {});
 
-net.on('open', () => {
-  $('joinBtn').disabled = false;
-  $('joinBtn').textContent = '캠핑장 입장 🏕️';
-  // 화면을 껐다 켜서 다시 접속한 경우: 입장 화면 없이 바로 들어간다
-  let auto = false;
-  try { auto = sessionStorage.getItem('autojoin') === '1'; sessionStorage.removeItem('autojoin'); } catch { /* 무시 */ }
-  if (auto) {
-    doJoin();
-    // 자동 입장은 터치 없이 일어나서 소리가 잠겨 있다. 처음 화면을 누를 때 소리를 켠다
-    // (iOS 는 pointerdown 을 「사용자가 누름」으로 쳐 주지 않을 때가 있어 touchend · click 에서도)
-    const wake = () => { sound.init(); for (const t of ['pointerdown', 'touchend', 'click', 'keydown']) removeEventListener(t, wake, true); };
-    for (const t of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(t, wake, { capture: true });
-  }
-});
+net.on('open', () => { if (worldReady) sendJoin(); }); // 월드 준비가 끝났으면 바로 입장 (아니면 준비가 끝날 때 보낸다)
+// 서버에 입장 요청 (월드 · 셰이더 준비가 끝난 뒤에, 연결이 열려 있을 때 한 번)
+let joinSent = false;
+function sendJoin() {
+  if (joinSent || state.myId) return;
+  joinSent = true;
+  net.send({ t: 'join', name: store.get('name', ''), look, pid: devicePid(), save: store.get('save', null), quota: store.get('quota', null) });
+}
 
 // ---- 연결이 끊기면 (폰 화면 끄기, 앱 전환, 서버 재시작) 저절로 다시 접속
 // 서버가 응답하면 새로 고쳐서 바로 입장한다. 장작·가루는 이 기기에 저장돼 있어서 그대로 돌아온다
@@ -634,6 +695,7 @@ net.on('welcome', (m) => {
   $('join').classList.add('hidden');
   preview.dispose();
   music.warm(); // 📱 iOS: 누르기 전에 유튜브 플레이어를 미리 만들어 둔다 (누른 순간 소리를 켤 수 있게)
+  showWorld(); // 준비가 덜 됐어도 들어오면 바로 그린다
   setTimeout(warmGpu, 1200); // ⚡ 내 캐릭터까지 넣고 한 번 더 미리 준비 (v1.26.3)
   $('hud').classList.remove('hidden');
   const firstTime = !store.get('helpSeen', false);
@@ -3566,6 +3628,8 @@ function frame(now = performance.now()) {
 
   updateFpFood(dt); // 🍢 1인칭: 손에 든 음식 (카메라 앞)
   // ⚡ 그림자는 두 프레임에 한 번만 다시 그린다 (나무 · 텐트 그림자는 그대로고, 사람 그림자만 1/30초 늦게 따라온다) (v1.26.3)
+  // ⚡ 입장 전에는 셰이더가 다 준비된 뒤부터 그린다 (첫 장면에서 셰이더 수십 개를 화면을 멈춘 채로 만들어 캐릭터 선택창까지 굳었다) (v1.26.3)
+  if (!gpuReady && !me) return;
   renderer.shadowMap.needsUpdate = (++shadowTick & 1) === 1;
   composer.render();
   renderLabels();
@@ -3580,6 +3644,15 @@ scene.updateMatrixWorld = function (force) {
   for (let i = 0; i < ch.length; i++) if (ch[i].visible || force) ch[i].updateMatrixWorld(force);
 };
 let shadowTick = 0;
+let gpuReady = false;
+let worldReady = false; // 월드 · 셰이더 준비가 끝났는지 (끝나야 서버에 입장한다)
+canvas0().style.opacity = '0'; // 준비되면 시작 화면 뒤로 부드럽게 나타난다
+function canvas0() { return renderer.domElement; }
+function showWorld() {
+  if (gpuReady) return;
+  gpuReady = true;
+  const c = canvas0(); c.style.transition = 'opacity .6s ease'; c.style.opacity = '1';
+}
 renderer.shadowMap.autoUpdate = false;
 
 // ---------------------------------------------------------------- ⚡ 이름표 그리기 (v1.26.3)
@@ -3641,7 +3714,9 @@ function warmGpu() {
   renderer.setRenderTarget(prev);
   return warming;
 }
-setTimeout(() => { trimShadowCasters(); warmGpu(); }, 400);
+// 장면을 다 만든 바로 다음에 시작 (화면을 막지 않으니 캐릭터 선택은 그대로 쓸 수 있다). 다 되면 월드를 보여 준다
+// 혹시 오래 걸리면 6초 뒤에는 그냥 그린다
+// (입장 직전 준비는 파일 맨 끝에서: 모든 메시지 받기를 걸어 둔 뒤에 기다려야 놓치는 메시지가 없다)
 
 // ⚡ 달빛 그림자 줄이기 (v1.26.3): 그림자 그리기가 전체 그리기의 40%였고, 그림자를 만드는 물체의 60%가
 // 반지름 30cm도 안 되는 조각(캠핑 의자 다리 · TV 부품 · 화로 돌)이었다 — 밤의 부드러운 그림자에선 거의 보이지 않는다.
@@ -3680,3 +3755,13 @@ const campPits = pitList.filter((p) => !isArenaPit(p));
 
 // 디버그용
 window.__game = { scene, pits, state, effects, camera, net, cam, preview, monitors, tentRoom, THREE, renderer, composer, bloom, grade, remotes, arena, radio, music, get me() { return me; } };
+
+// ---------------------------------------------------------------- 🏕️ 입장 직전 준비 (v1.26.4)
+// 서버 메시지 받기를 모두 걸어 둔 뒤라 여기서 기다려도 놓치는 메시지가 없다
+await loadStep(84, '불빛과 그림자를 준비하는 중…');
+trimShadowCasters();
+await Promise.race([warmGpu(), new Promise((r) => setTimeout(r, 8000))]); // 혹시 오래 걸리면 8초에서 끊고 들어간다
+showWorld();
+worldReady = true;
+await loadStep(100, net.ws.readyState === 1 ? '거의 다 왔어요!' : '캠핑장 문을 여는 중… (잠든 서버를 깨우고 있어요)');
+if (net.ws.readyState === 1) sendJoin();

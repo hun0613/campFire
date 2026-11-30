@@ -131,18 +131,48 @@ function reedStem() {
   return mergeGeometries([stalk.toNonIndexed(), plume.toNonIndexed()]);
 }
 
-/** 점 (x, z)에서 선분 목록까지 가장 가까운 거리 */
-function distToPolyline(x, z, pts, closed) {
-  let best = Infinity;
-  const n = pts.length;
-  for (let i = 0; i < (closed ? n : n - 1); i++) {
+/**
+ * 점 (x, z)에서 선분 목록까지 가장 가까운 거리
+ * ⚡ v1.26.3: 풀 · 꽃 수만 개를 심을 때마다 길 전체 선분을 다 비교해서 첫 로딩이 느렸다 →
+ * 선분을 격자 칸(6m)에 미리 담아 두고 둘레 칸만 본다. 쓰는 곳은 모두 「12m보다 가까운가」만 묻는다:
+ * 12m 안의 거리는 예전과 똑같고, 그보다 멀면 Infinity
+ */
+const NEAR_R = 12, CELL = 6;
+const grids = new WeakMap();
+function segGrid(pts, closed) {
+  let g = grids.get(pts);
+  if (g && g.closed === closed) return g;
+  const n = pts.length, m = closed ? n : n - 1, cells = new Map();
+  for (let i = 0; i < m; i++) {
     const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n];
-    const dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz || 1;
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L));
-    const d = Math.hypot(x - (ax + dx * t), z - (az + dz * t));
-    if (d < best) best = d;
+    const x0 = Math.floor(Math.min(ax, bx) / CELL), x1 = Math.floor(Math.max(ax, bx) / CELL);
+    const z0 = Math.floor(Math.min(az, bz) / CELL), z1 = Math.floor(Math.max(az, bz) / CELL);
+    for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
+      const k = cx * 4096 + cz; let l = cells.get(k); if (!l) cells.set(k, (l = [])); l.push(i);
+    }
   }
-  return best;
+  g = { closed, cells, stamp: new Uint32Array(m), tick: 0 };
+  grids.set(pts, g);
+  return g;
+}
+function distToPolyline(x, z, pts, closed) {
+  const g = segGrid(pts, closed), n = pts.length;
+  const tick = ++g.tick;
+  let best = Infinity;
+  const x0 = Math.floor((x - NEAR_R) / CELL), x1 = Math.floor((x + NEAR_R) / CELL);
+  const z0 = Math.floor((z - NEAR_R) / CELL), z1 = Math.floor((z + NEAR_R) / CELL);
+  for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
+    const l = g.cells.get(cx * 4096 + cz); if (!l) continue;
+    for (const i of l) {
+      if (g.stamp[i] === tick) continue; g.stamp[i] = tick;
+      const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n];
+      const dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L));
+      const d = Math.hypot(x - (ax + dx * t), z - (az + dz * t));
+      if (d < best) best = d;
+    }
+  }
+  return best <= NEAR_R ? best : Infinity;
 }
 
 /** 돌린 직사각형 안인지 (다리 · 데크) */

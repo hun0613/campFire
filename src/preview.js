@@ -90,6 +90,8 @@ export class Preview {
   }
 
   dispose() {
+    if (this.disposed) return; // 입장을 누를 때 한 번, 들어온 뒤 한 번 불릴 수 있다 (v1.26.4)
+    this.disposed = true;
     this.running = false;
     this.char?.dispose();
     this.renderer.dispose();
