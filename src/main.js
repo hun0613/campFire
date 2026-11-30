@@ -166,7 +166,7 @@ for (const s of world.stumpMeshes) s.log.visible = false; // 그루터기 위 �
 const gbStand = new GuestbookStand(scene, GUESTBOOK);
 const board = new NoticeBoard(scene, BOARD);
 const lightSpots = [...world.lightSpots, gbStand.lightSpot, board.lightSpot, ...arena.lightSpots, arena.campLight];
-const lampPool = new LightPool(scene, PRESET.high.lamps); // 화질에 따라 setCount 로 줄인다
+const lampPool = new LightPool(scene, PRESET[gfx.level].lamps); // 처음 화질만큼 만든다. 줄일 땐 밝기만 0 (조명 수가 바뀌면 셰이더를 전부 다시 만든다)
 const colliders = [
   ...world.colliders.filter((c) => !c.tent), // 텐트 벽은 collideTents 에서 (들어가기 · 나가기 버튼으로만 드나든다)
   { x: GUESTBOOK.x, z: GUESTBOOK.z, r: 1.35 },
@@ -183,12 +183,11 @@ const colliders = [
 
 // 모닥불 조명은 가까운 불 몇 곳에만 (폰은 더 적게) — 조명 수가 곧 발열이다
 const firePool = [];
-let fireN = PRESET.high.fires; // 화질에 따라 줄인다 (applyQuality)
-for (let i = 0; i < PRESET.high.fires; i++) {
-  const L = new THREE.PointLight('#ff8a3a', 0, 16, 1.5);
-  scene.add(L);
-  firePool.push(L);
+let fireN = PRESET[gfx.level].fires; // 화질에 따라 줄인다 (applyQuality)
+function growFirePool(n) { // 처음 화질만큼 만들고, 사용자가 직접 화질을 올릴 때만 더 만든다 (v1.26.3)
+  while (firePool.length < n) { const L = new THREE.PointLight('#ff8a3a', 0, 16, 1.5); scene.add(L); firePool.push(L); }
 }
+growFirePool(fireN);
 
 const tentRoom = new TentInterior(scene, world.tents);
 
@@ -197,17 +196,25 @@ const tentRoom = new TentInterior(scene, world.tents);
 const precip = new Precip(scene, shared, { lowSpec });
 
 /** 화질 적용: 픽셀 · 멀티샘플 · 빛 번짐 (render.js) + 그림자 + 실제 조명 수 */
-function applyQuality(level) {
-  const P = PRESET[level];
+// v1.26.3: 조명 수 · 그림자 켜고 끄기는 셰이더를 전부 다시 만들게 해서 (윈도우에서 몇 초씩 멈춤)
+// 게임 도중에 자동으로 낮출 때는 그 둘을 바꾸지 않는다 — 조명은 밝기만 0, 그림자는 가장 작은 크기로. 다음 접속 때 그 단계로 처음부터 시작
+// 사용자가 직접 화질을 고를 때(manual)만 조명을 더 만들거나 그림자를 켠다
+let qualityStarted = false;
+function applyQuality(level, { manual = false } = {}) {
+  const P = PRESET[level], startup = !qualityStarted;
+  qualityStarted = true;
   view3d.setQuality(P);
   const ml = world.moonLight;
-  if (ml.castShadow !== P.shadow > 0) ml.castShadow = P.shadow > 0;
-  if (P.shadow && ml.shadow.mapSize.x !== P.shadow) { ml.shadow.mapSize.setScalar(P.shadow); ml.shadow.map?.dispose(); ml.shadow.map = null; }
-  lampPool.setCount(P.lamps);
+  const shadowOn = startup ? P.shadow > 0 : ml.castShadow || (manual && P.shadow > 0);
+  if (ml.castShadow !== shadowOn) ml.castShadow = shadowOn;
+  const size = P.shadow || 512;
+  if (shadowOn && ml.shadow.mapSize.x !== size) { ml.shadow.mapSize.setScalar(size); ml.shadow.map?.dispose(); ml.shadow.map = null; }
+  lampPool.setCount(P.lamps, { grow: manual });
+  if (manual) growFirePool(P.fires);
   precip.setDensity(P.precip); // 비 · 눈 양 (가벼움은 절반)
   glowFx.setBudget(P.fx, P.fxDensity); softFx.setBudget(Math.round(P.fx * 0.3), P.fxDensity); // 가루 · 연출 파티클 한도 · 양
-  fireN = P.fires;
-  firePool.forEach((L, i) => { L.visible = i < fireN; if (i >= fireN) L.intensity = 0; });
+  fireN = Math.min(P.fires, firePool.length);
+  firePool.forEach((L, i) => { if (i >= fireN) L.intensity = 0; });
   gfx.level = level;
   document.body.dataset.gfx = level;
   resize();
@@ -484,7 +491,7 @@ function setGfxMode(mode) {
   const level = mode === 'auto' ? gfx.top : mode; // 자동으로 돌아가면 가장 높은 단계부터 다시 잰다
   if (mode === 'auto') saveAuto(level);
   autoQ.level = level; autoQ.reset(3000); autoQ.slow = 0;
-  applyQuality(level);
+  applyQuality(level, { manual: true });
   renderGfxBtn();
   const lowNow = level !== 'high' || isTouch;
   UI.toast(`🖥️ 화질 「${LABEL[mode]}」${mode === 'auto' ? ' · 버벅이면 알아서 낮춰요' : ''}${lowNow !== lowSpec ? ' · 풀 · 꽃 밀도는 다시 들어오면 바뀌어요' : ''}`, 3200);
@@ -627,6 +634,7 @@ net.on('welcome', (m) => {
   $('join').classList.add('hidden');
   preview.dispose();
   music.warm(); // 📱 iOS: 누르기 전에 유튜브 플레이어를 미리 만들어 둔다 (누른 순간 소리를 켤 수 있게)
+  setTimeout(warmGpu, 1200); // ⚡ 내 캐릭터까지 넣고 한 번 더 미리 준비 (v1.26.3)
   $('hud').classList.remove('hidden');
   const firstTime = !store.get('helpSeen', false);
   requestBoard();
@@ -3538,7 +3546,7 @@ function frame(now = performance.now()) {
   updateChairs(performance.now() / 1000);
   gbStand.update(dt, me);
   board.update(dt, me);
-  lampPool.update(dt, focus, lightSpots);
+  lampPool.update(dt, focus, tentRoom.spots.length ? tentRoom.spots : lightSpots); // 텐트 안에서는 그 텐트의 조명 자리로
   effects.update(dt);
   glowFx.update(dt);
   softFx.update(dt);
@@ -3557,10 +3565,101 @@ function frame(now = performance.now()) {
   });
 
   updateFpFood(dt); // 🍢 1인칭: 손에 든 음식 (카메라 앞)
+  // ⚡ 그림자는 두 프레임에 한 번만 다시 그린다 (나무 · 텐트 그림자는 그대로고, 사람 그림자만 1/30초 늦게 따라온다) (v1.26.3)
+  renderer.shadowMap.needsUpdate = (++shadowTick & 1) === 1;
   composer.render();
-  labelRenderer.render(scene, camera);
+  renderLabels();
+}
+
+// ⚡ 그릴 때마다 하는 위치 계산에서 숨겨 둔 큰 묶음(캠핑장에선 아레나, 아레나에선 캠핑장, 텐트 안 등)은 건너뛴다 (v1.26.3)
+// 다시 보이면 그 프레임에 바로 계산된다. 코드가 위치를 직접 물을 때(getWorldPosition 등)는 숨겨져 있어도 늘 정확하다
+// (장면 자체는 움직이지 않는다 — 장면의 위치 행렬은 늘 기본값)
+scene.matrixAutoUpdate = false;
+scene.updateMatrixWorld = function (force) {
+  const ch = this.children;
+  for (let i = 0; i < ch.length; i++) if (ch[i].visible || force) ch[i].updateMatrixWorld(force);
+};
+let shadowTick = 0;
+renderer.shadowMap.autoUpdate = false;
+
+// ---------------------------------------------------------------- ⚡ 이름표 그리기 (v1.26.3)
+// CSS2DRenderer.render(scene) 는 매 프레임 장면 전체(9천여 개)를 세 번 훑었다 (위치 계산 · 그리기 · 겹침 순서).
+// 이름표(CSS2DObject)만 모아 둔 가짜 뿌리로 그린다: 위치는 방금 composer.render 가 계산해 두었다
+const labelSet = new Set();
+{ // 새로 만들어지는 이름표를 바로 모은다 (CSS2DObject 는 만들 때 'removed' 듣기를 단다)
+  const orig = CSS2DObject.prototype.addEventListener;
+  CSS2DObject.prototype.addEventListener = function (type, fn) { if (type === 'removed') labelSet.add(this); return orig.call(this, type, fn); };
+}
+let labelScanAt = 0;
+const labelRoot = {
+  visible: true, matrixWorldAutoUpdate: false, children: [],
+  traverseVisible(fn) { fn(this); for (const c of this.children) c.traverseVisible(fn); },
+};
+function renderLabels() {
+  const now = performance.now();
+  if (now > labelScanAt) { // 1초마다 장면에서 다시 모으기 (떼었다 다시 붙인 이름표까지), 장면에서 떨어진 건 정리
+    labelScanAt = now + 1000;
+    for (const l of labelSet) if (!l.parent) labelSet.delete(l);
+    scene.traverse((o) => { if (o.isCSS2DObject) labelSet.add(o); });
+  }
+  const list = labelRoot.children; list.length = 0;
+  for (const l of labelSet) {
+    let o = l, shown = true;
+    while (o && o !== scene) { if (!o.visible) { shown = false; break; } o = o.parent; }
+    if (shown && o === scene) list.push(l);
+    else if (l.element.style.display !== 'none') l.element.style.display = 'none';
+  }
+  labelRenderer.render(labelRoot, camera);
 }
 requestAnimationFrame(frame);
+
+// ---------------------------------------------------------------- ⚡ 셰이더 · 텍스처 미리 준비 (v1.26.3)
+// 셰이더는 그 재질이 처음 화면에 나올 때 만들어져서, 아레나 · 텐트 안 · 테마 장식이 처음 보이는 순간 화면이 멈췄다
+// (윈도우 크롬은 셰이더를 Direct3D 로 한 번 더 옮겨 맥보다 훨씬 오래 걸린다).
+// 숨겨 둔 것까지 모든 재질을 미리 만든다: compileAsync 는 기다리는 동안 화면을 막지 않는다 (병렬 컴파일 확장)
+// 텍스처(깃발 · 간판 그림 등)도 미리 GPU 에 올려 둔다. 시작 화면에서 한 번, 들어온 뒤(내 캐릭터 · 이름표) 한 번
+let warming = null;
+function warmGpu() {
+  if (warming) return warming;
+  const texs = new Set();
+  scene.traverse((o) => {
+    const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of ms) for (const k in m) { const v = m[k]; if (v && v.isTexture && !v.isRenderTargetTexture) texs.add(v); }
+  });
+  const list = [...texs];
+  const step = () => { // 텍스처는 한 번에 조금씩 (한 프레임을 길게 막지 않게)
+    const t0 = performance.now();
+    while (list.length && performance.now() - t0 < 6) { try { renderer.initTexture(list.pop()); } catch { /* 못 올리면 처음 보일 때 올린다 */ } }
+    if (list.length) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  // 장면은 후처리용 버퍼(composer)에 그린다 → 그 버퍼를 대상으로 만들어야 실제로 쓰는 셰이더가 된다
+  // (화면 대상으로 만들면 톤 매핑 · 색 공간이 달라 쓰이지 않는 셰이더만 생긴다). 셰이더 만들기는 compileAsync 안에서 바로 끝난다
+  const prev = renderer.getRenderTarget();
+  renderer.setRenderTarget(composer.renderTarget1);
+  warming = renderer.compileAsync(scene, camera).catch(() => {}).finally(() => { warming = null; });
+  renderer.setRenderTarget(prev);
+  return warming;
+}
+setTimeout(() => { trimShadowCasters(); warmGpu(); }, 400);
+
+// ⚡ 달빛 그림자 줄이기 (v1.26.3): 그림자 그리기가 전체 그리기의 40%였고, 그림자를 만드는 물체의 60%가
+// 반지름 30cm도 안 되는 조각(캠핑 의자 다리 · TV 부품 · 화로 돌)이었다 — 밤의 부드러운 그림자에선 거의 보이지 않는다.
+// 사람 · 주민 · NPC 는 그대로 둔다. 장면이 다 만들어진 뒤 한 번 (숨겨 둔 아레나까지)
+const KEEP_SHADOW = /^(character|resident-|npc-|arena-npc|arena-fan|arena-band)/;
+function trimShadowCasters() {
+  const s = new THREE.Sphere();
+  const walk = (o, keep) => {
+    const k = keep || KEEP_SHADOW.test(o.userData.ds || '');
+    if (o.isMesh && !o.isInstancedMesh && o.castShadow && !k) {
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      o.updateWorldMatrix(true, false);
+      if (s.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld).radius < 0.3) o.castShadow = false;
+    }
+    for (const c of o.children) walk(c, k);
+  };
+  walk(scene, false);
+}
 
 // 아레나에 있을 땐 캠핑장 전체를 그리지 않는다 (처음 아레나에 갈 때 캠핑장 물체를 한 무리로 묶어 둔다)
 // 묶지 않는 것: 하늘 · 조명 · 가루 입자 · 비/눈 · 아레나 · 열기구 · 객석 모닥불 · 사람(캐릭터)

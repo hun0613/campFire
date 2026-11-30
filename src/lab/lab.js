@@ -638,7 +638,7 @@ function loop() {
   const lit = pits.filter((p) => p.intensity > 0.02).map((p) => ({ p, d: p.pos.distanceToSquared(focus) })).sort((a, b) => a.d - b.d);
   firePool.forEach((L, i) => { const e = lit[i]; if (!e) { L.intensity = 0; return; } L.position.set(e.p.pos.x, 1.1 * e.p.height, e.p.pos.z); L.color.copy(e.p.tip).lerp(FIRE_COLOR, 0.35); L.intensity = 14 * e.p.intensity * e.p.flicker * (fpSit ? 0.72 : 1); });
   for (let i = 0; i < monitors.length; i++) monitors[i].update(dt, false);
-  lampPool.update(dt, focus, lightSpots);
+  lampPool.update(dt, focus, [...lightSpots, ...tentRoom.spots]); // 텐트 안 조명도 조명 자리 (v1.26.3)
   precip.update(dt, t, camera.position);
   residents.update(dt, { me: null, theme: lab.residentTheme || lab.theme, now: lab.residentNow ?? now, met: [], camPos: camera.position, inTent: false });
   npc.update(dt); keeper.update(dt); woodcut.update(dt); for (const ch of sampleChars) ch.update(dt);

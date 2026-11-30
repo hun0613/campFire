@@ -9,24 +9,30 @@ export class LightPool {
    * @param {number} count 실제로 켤 조명 수
    */
   constructor(scene, count) {
+    this.scene = scene;
     this.slots = [];
-    for (let i = 0; i < count; i++) {
-      const L = new THREE.PointLight('#ffffff', 0, 10, 1.6);
-      scene.add(L);
-      this.slots.push({ L, spot: null, w: 0 });
-    }
+    this.#grow(count);
     this.t = 1;
-    this.n = count; // 지금 쓰는 조명 수 (화질에 따라 줄인다. 안 쓰는 조명은 꺼 둔다 — 셰이더는 한 번만 다시 만든다)
+    this.n = count; // 지금 쓰는 조명 수 (화질에 따라 줄인다)
   }
 
-  /** 쓰는 조명 수 바꾸기 (화질) */
-  setCount(n) {
+  #grow(count) {
+    while (this.slots.length < count) {
+      const L = new THREE.PointLight('#ffffff', 0, 10, 1.6);
+      this.scene.add(L);
+      this.slots.push({ L, spot: null, w: 0 });
+    }
+  }
+
+  /**
+   * 쓰는 조명 수 바꾸기 (화질)
+   * v1.26.3: 안 쓰는 조명도 지우거나 숨기지 않고 밝기만 0 — 보이는 조명 수가 바뀌면 모든 재질의 셰이더를 새로 만들어
+   * 윈도우(Direct3D)에서 몇 초씩 멈춘다. 조명을 새로 만드는 건 사용자가 직접 화질을 올릴 때(grow)만
+   */
+  setCount(n, { grow = false } = {}) {
+    if (grow) this.#grow(n);
     this.n = Math.max(0, Math.min(this.slots.length, n));
-    this.slots.forEach((sl, i) => {
-      const on = i < this.n;
-      sl.L.visible = on;
-      if (!on) { sl.spot = null; sl.w = 0; sl.L.intensity = 0; }
-    });
+    this.slots.forEach((sl, i) => { if (i >= this.n) { sl.spot = null; sl.w = 0; sl.L.intensity = 0; } });
     this.t = 1;
   }
 

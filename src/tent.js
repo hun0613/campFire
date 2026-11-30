@@ -395,8 +395,11 @@ export class TentInterior {
       bulb.position.y = 1.42;
       const pool = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6), new THREE.MeshBasicMaterial({ map: radialTexture(), color: '#ffb066', transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }));
       pool.rotation.x = -Math.PI / 2; pool.position.y = 0.03;
-      const L = new THREE.PointLight('#ffc27a', 0, 7.5, 1.5);
+      // 진짜 조명 대신 「조명 자리」: 텐트에 들어가면 조명 풀(lightpool.js)이 이 자리로 와서 비춘다
+      // (v1.26.3: 텐트 안에서만 조명이 늘어나면 모든 재질의 셰이더를 다시 만들어 윈도우에서 크게 멈췄다)
+      const L = new THREE.Object3D();
       L.position.y = 1.3;
+      L.userData.light = { color: '#ffc27a', intensity: 3.0, distance: 7.5 }; // 조명 풀 조명은 감쇠가 조금 더 커서 2.6 → 3.0
       lg.add(base, pole, shade, bulb, pool, L);
       this.bulbs.push(shade, bulb); // 카메라가 바짝 붙으면 숨긴다
       this.moodLights.push(L);
@@ -441,9 +444,12 @@ export class TentInterior {
     }
 
     // ---- 은은한 실내등 (화로가 꺼져 있어도 어둡지 않게)
-    this.light = new THREE.PointLight('#ffb36a', 0, 11, 1.6);
+    this.light = new THREE.Object3D(); // 조명 자리 (위 무드등과 같은 이유)
     this.light.position.set(0, FLOOR + 2.9, 1.2);
+    this.light.userData.light = { color: '#ffb36a', intensity: 1.0, distance: 11 };
     g.add(this.light);
+    /** 들어가 있는 텐트의 조명 자리들 (main.js 가 조명 풀에 넘긴다). 들어가 있지 않으면 빈 목록 */
+    this.spots = [];
 
     // 들어간 텐트의 벽 · 지붕 안쪽: 바깥 조명에 빛나는 천 대신 어두운 실내 천 (불멍 감성)
     this.darkWall = [...worldTents.values()][0].wall.material.clone();
@@ -466,7 +472,7 @@ export class TentInterior {
     if (this.cur) { const m = this.worldTents.get(this.cur.id); for (const gl of m.glass) gl.material = m.glassMat; m.wall.material = m.wallMat; m.roof.material = m.roofMat; }
     if (t && this.faded.has(t.id)) this.#unfade(t.id);
     this.cur = t;
-    if (!t) { this.g.visible = false; this.light.intensity = 0; return; }
+    if (!t) { this.g.visible = false; this.spots = []; return; }
     const m = this.worldTents.get(t.id);
     for (const gl of m.glass) gl.material = this.clearGlass;
     if (!m.wallMat) m.wallMat = m.wall.material;
@@ -475,6 +481,12 @@ export class TentInterior {
     this.g.position.set(t.x, 0, t.z);
     this.g.rotation.y = t.facing;
     this.g.visible = true;
+    this.g.updateMatrixWorld(true);
+    // 실내등을 먼저 (조명 풀이 적은 화질에서도 방은 밝게): 실내등 → 무드등
+    this.spots = [this.light, ...this.moodLights].map((o) => {
+      const d = o.userData.light;
+      return { pos: o.getWorldPosition(new THREE.Vector3()), color: new THREE.Color(d.color), intensity: d.intensity, distance: d.distance };
+    });
   }
 
   /** 테마 꾸밈 (크리스마스면 트리) */
@@ -546,9 +558,7 @@ export class TentInterior {
     this.ringMat.color.copy(RING).multiplyScalar(0.5 + this.playing * (0.9 + beat * 1.2));
     this.tvMat.color.copy(TV_OFF).lerp(RING, this.playing * 0.12);
     this.exitMat.color.set('#ffd27a').multiplyScalar(1.1 + 0.25 * Math.sin(t * 2));
-    this.light.intensity += (1.0 - this.light.intensity) * Math.min(1, dt * 3); // 은은하게: 실내는 화로 · 무드등 · 줄전구 불빛으로
     if (this.xtree.visible) for (let k = 0; k < 3; k++) { const L = this.xLights[Math.floor(Math.random() * this.xLights.length)]; L.m.color.copy(L.base).multiplyScalar(0.35 + Math.random() * 0.8); } // 반짝반짝
-    for (const L of this.moodLights) L.intensity += (2.6 - L.intensity) * Math.min(1, dt * 3);
   }
 }
 
