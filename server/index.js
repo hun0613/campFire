@@ -937,6 +937,15 @@ function handle(ws, ctx, m) {
       if (now - (me.lastEx || 0) < 600) return;
       me.lastEx = now;
       refreshCoins(me);
+      if (m.dir === 'wood') { // 🔁 역환전 (v1.26.2): 코인 → 장작 (같은 비율 🪙1 = 장작 5개, 손에 들 수 있는 만큼만)
+        const wantC = Number.isFinite(m.coins) ? Math.max(0, Math.floor(m.coins)) : 0;
+        const k = Math.min(wantC, me.coins, Math.floor((CFG.MAX_WOOD - me.wood) / CFG.EXCHANGE_WOOD));
+        if (k < 1) { send(ws, { t: 'exchanged', dir: 'wood', n: 0, reason: me.coins < 1 ? 'coins' : 'hands' }); return; }
+        me.coins -= k; me.wood += k * CFG.EXCHANGE_WOOD;
+        send(ws, { t: 'exchanged', dir: 'wood', n: k, wood: k * CFG.EXCHANGE_WOOD });
+        send(ws, inv(me));
+        break;
+      }
       // 바꿀 장작 수는 사용자가 직접 넣는다 (m.wood · 5개 단위로 내림). 없으면 예전처럼 전부
       const want = Number.isFinite(m.wood) ? Math.max(0, Math.floor(m.wood)) : me.wood;
       const n = Math.min(Math.floor(Math.min(want, me.wood) / CFG.EXCHANGE_WOOD), CFG.MAX_COINS - me.coins);

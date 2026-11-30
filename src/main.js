@@ -751,16 +751,18 @@ net.on('food', (m) => {
   if (m.done) r.ch.emote('yum', '😋');
 });
 net.on('foodFail', (m) => UI.toast(m.reason === 'holding' ? `먼저 들고 있는 걸 다 먹어요 🍢 (${isTouch ? '먹기 버튼' : 'F'})` : `🪙 코인이 ${m.price}개 필요해요 · 💱 환전소에서 장작 ${CFG.EXCHANGE_WOOD}개를 코인 🪙1개로 바꿔요`, 3200));
-// 💱 환전 (v1.25)
+// 💱 환전 (v1.25) · 🔁 역환전 (v1.26.2: 코인 → 장작)
 net.on('exchanged', (m) => {
-  const X = exchange[state.zone];
+  const X = exchange[state.zone], back = m.dir === 'wood';
   if (m.n > 0) {
-    UI.toast(`💱 장작 ${m.wood}개를 코인 🪙${m.n}개로 바꿨어요!`, 3000);
-    if (me) floatText(`+${m.n} 🪙`, me.char.root.position.clone().setY(me.char.root.position.y + 2.55));
-    X?.booth.weigh(); X?.ch.play('hop'); X?.ch.say(['고마워! 장작 냄새 좋다 🪵', '딱 맞게 쳐 줬어 🪙', '또 패 오렴, 언제든 바꿔 줄게!'][(Math.random() * 3) | 0]);
-    sound.gift(); track('coin_exchange', { n: m.n });
-    if (exIsOpen()) { $('exSay').textContent = `장작 ${m.wood}개 받았어! 코인 🪙${m.n}개 여기 있어 🪙`; exSet(Math.min(exNum(), exMaxWood())); }
-  } else UI.toast(m.reason === 'full' ? `코인은 ${CFG.MAX_COINS}개까지 가질 수 있어요 🪙` : `장작 ${CFG.EXCHANGE_WOOD}개부터 코인 🪙1개로 바꿔 줘요 🪵`, 2800);
+    UI.toast(back ? `💱 코인 🪙${m.n}개를 장작 ${m.wood}개로 바꿨어요!` : `💱 장작 ${m.wood}개를 코인 🪙${m.n}개로 바꿨어요!`, 3000);
+    if (me) floatText(back ? `+${m.wood} 🪵` : `+${m.n} 🪙`, me.char.root.position.clone().setY(me.char.root.position.y + 2.55));
+    X?.booth.weigh(); X?.ch.play('hop');
+    X?.ch.say(back ? ['잘 마른 장작으로 골라 줬어 🪵', '따뜻한 불 피우렴 🔥', '코인은 잘 받았어 🪙'][(Math.random() * 3) | 0] : ['고마워! 장작 냄새 좋다 🪵', '딱 맞게 쳐 줬어 🪙', '또 패 오렴, 언제든 바꿔 줄게!'][(Math.random() * 3) | 0]);
+    sound.gift(); track('coin_exchange', { n: m.n, mode: back ? 'wood' : 'coin' });
+    if (exIsOpen()) { $('exSay').textContent = back ? `코인 🪙${m.n}개 받았어! 장작 ${m.wood}개 여기 있어 🪵` : `장작 ${m.wood}개 받았어! 코인 🪙${m.n}개 여기 있어 🪙`; exSet(Math.min(exNum(), exMax())); }
+  } else if (back) UI.toast(m.reason === 'coins' ? '코인이 없어요 🪙' : `장작은 손에 ${CFG.MAX_WOOD}개까지 들 수 있어요 · 창고지기 보리에게 맡겨요 📦`, 2800);
+  else UI.toast(m.reason === 'full' ? `코인은 ${CFG.MAX_COINS}개까지 가질 수 있어요 🪙` : `장작 ${CFG.EXCHANGE_WOOD}개부터 코인 🪙1개로 바꿔 줘요 🪵`, 2800);
 });
 net.on('leave', (m) => {
   const r = remotes.get(m.id);
@@ -808,12 +810,29 @@ net.on('inv', (m) => {
 });
 
 // ---------------------------------------------------------------- 💱 환전소 패널 (v1.25)
-// 말을 걸면 왼쪽에 열린다. 바꿀 장작 수를 직접 넣고 「환전하기」를 눌러야 바뀐다 (E 한 번에 다 바뀌던 오입력 방지)
+// 말을 걸면 왼쪽에 열린다. 바꿀 수를 직접 넣고 「환전하기」를 눌러야 바뀐다 (E 한 번에 다 바뀌던 오입력 방지)
+// v1.26.2: 위 탭으로 방향을 고른다 — 「코인으로」(장작 수를 넣는다) · 「장작으로」(코인 수를 넣는다, 🪙1 = 장작 5개)
+let exDir = 'coin';
 const exIsOpen = () => !$('exPanel').classList.contains('hidden');
 const exNum = () => Math.max(0, Math.floor(Number($('exInput').value) || 0));
-/** 지금 바꿀 수 있는 가장 많은 장작 (5개 단위 · 코인 최대 보유량까지) */
+/** 한 칸(± 버튼 · 화살표)에 늘고 주는 수: 장작은 5개, 코인은 1개 */
+const exStep = () => (exDir === 'coin' ? CFG.EXCHANGE_WOOD : 1);
+/** 지금 바꿀 수 있는 가장 많은 수 — 코인으로: 장작 (5개 단위 · 코인 최대 보유량까지) / 장작으로: 코인 (손에 들 수 있는 장작까지) */
 const exMaxWood = () => Math.max(0, Math.min(Math.floor(state.inv.wood / CFG.EXCHANGE_WOOD), CFG.MAX_COINS - state.inv.coins)) * CFG.EXCHANGE_WOOD;
+const exMaxCoins = () => Math.max(0, Math.min(state.inv.coins, Math.floor((CFG.MAX_WOOD - state.inv.wood) / CFG.EXCHANGE_WOOD)));
+const exMax = () => (exDir === 'coin' ? exMaxWood() : exMaxCoins());
 function exSet(v) { $('exInput').value = Math.max(0, v | 0); renderExchange(); }
+function exSetDir(dir) {
+  exDir = dir;
+  for (const t of $('exPanel').querySelectorAll('.ex-tab')) t.classList.toggle('on', t.dataset.dir === dir);
+  const W = CFG.EXCHANGE_WOOD;
+  $('exLabel').innerHTML = dir === 'coin' ? `바꿀 장작 <small>(장작 ${W}개 = 코인 1개)</small>` : `바꿀 코인 <small>(코인 1개 = 장작 ${W}개)</small>`;
+  const st = exStep();
+  for (const b of $('exPanel').querySelectorAll('.ex-step')) b.textContent = (Number(b.dataset.d) < 0 ? '−' : '+') + st;
+  $('exInput').step = st;
+  $('exInput').value = Math.min(st, exMax());
+  renderExchange();
+}
 function renderExchange(prev) {
   const inv = state.inv, W = CFG.EXCHANGE_WOOD;
   const wEl = $('exWood'), cEl = $('exCoins');
@@ -821,16 +840,30 @@ function renderExchange(prev) {
   if (prev) for (const [el, a, b] of [[wEl, prev.wood, inv.wood], [cEl, prev.coins, inv.coins]]) {
     if (a !== b) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
   }
-  const v = exNum(), max = exMaxWood(), coins = Math.floor(v / W), use = coins * W;
+  const v = exNum();
   let msg, ok = false;
-  if (inv.coins >= CFG.MAX_COINS) msg = `<span class="warn">코인은 ${CFG.MAX_COINS}개까지 가질 수 있어요</span>`;
-  else if (inv.wood < W) msg = `<span class="warn">장작이 ${W}개부터 바꿀 수 있어요 · 장작을 패 오거나 창고에서 꺼내 와요</span>`;
-  else if (v > inv.wood) msg = `<span class="warn">가진 장작(${inv.wood}개)보다 많아요</span>`;
-  else if (use > max) msg = `<span class="warn">코인은 ${CFG.MAX_COINS}개까지라 장작 ${max}개까지만 바꿀 수 있어요</span>`;
-  else if (coins < 1) msg = `<span class="warn">장작 ${W}개부터 코인 🪙1개로 바꿔요</span>`;
-  else {
-    ok = true;
-    msg = `장작 <b>${use}개</b> → 코인 <b>🪙${coins}개</b>${v !== use ? ` <small>(${W}개 단위라 ${v - use}개는 남겨요)</small>` : ''}<br><small>바꾸면 장작 ${inv.wood - use}개 · 코인 ${inv.coins + coins}개</small>`;
+  if (exDir === 'wood') {
+    const max = exMaxCoins(), room = CFG.MAX_WOOD - inv.wood;
+    if (inv.coins < 1) msg = '<span class="warn">코인이 없어요 · 하루 용돈은 매일 밤 12시에 채워져요</span>';
+    else if (room < W) msg = `<span class="warn">장작은 손에 ${CFG.MAX_WOOD}개까지 들 수 있어요 · 창고지기 보리에게 맡기고 와요</span>`;
+    else if (v > inv.coins) msg = `<span class="warn">가진 코인(${inv.coins}개)보다 많아요</span>`;
+    else if (v > max) msg = `<span class="warn">손에 장작 ${CFG.MAX_WOOD}개까지라 코인 ${max}개까지만 바꿀 수 있어요</span>`;
+    else if (v < 1) msg = `<span class="warn">코인 1개부터 장작 ${W}개로 바꿔요</span>`;
+    else {
+      ok = true;
+      msg = `코인 <b>🪙${v}개</b> → 장작 <b>${v * W}개</b><br><small>바꾸면 장작 ${inv.wood + v * W}개 · 코인 ${inv.coins - v}개</small>`;
+    }
+  } else {
+    const max = exMaxWood(), coins = Math.floor(v / W), use = coins * W;
+    if (inv.coins >= CFG.MAX_COINS) msg = `<span class="warn">코인은 ${CFG.MAX_COINS}개까지 가질 수 있어요</span>`;
+    else if (inv.wood < W) msg = `<span class="warn">장작이 ${W}개부터 바꿀 수 있어요 · 장작을 패 오거나 창고에서 꺼내 와요</span>`;
+    else if (v > inv.wood) msg = `<span class="warn">가진 장작(${inv.wood}개)보다 많아요</span>`;
+    else if (use > max) msg = `<span class="warn">코인은 ${CFG.MAX_COINS}개까지라 장작 ${max}개까지만 바꿀 수 있어요</span>`;
+    else if (coins < 1) msg = `<span class="warn">장작 ${W}개부터 코인 🪙1개로 바꿔요</span>`;
+    else {
+      ok = true;
+      msg = `장작 <b>${use}개</b> → 코인 <b>🪙${coins}개</b>${v !== use ? ` <small>(${W}개 단위라 ${v - use}개는 남겨요)</small>` : ''}<br><small>바꾸면 장작 ${inv.wood - use}개 · 코인 ${inv.coins + coins}개</small>`;
+    }
   }
   $('exPreview').innerHTML = msg;
   $('exGo').disabled = !ok;
@@ -842,28 +875,37 @@ function openExchange() {
   faceTo(E.x, E.z);
   X?.ch.play('wave');
   $('exTitle').textContent = `💱 ${E.name}의 환전소`;
-  $('exSay').textContent = state.inv.wood >= CFG.EXCHANGE_WOOD ? '몇 개 바꿀래? 숫자를 넣고 「환전하기」를 눌러 줘 🪵' : '장작이 모자라네. 장작을 패 오면 코인으로 바꿔 줄게 🪓';
-  $('exInput').value = Math.min(CFG.EXCHANGE_WOOD, exMaxWood());
-  renderExchange();
+  const hasWood = state.inv.wood >= CFG.EXCHANGE_WOOD;
+  // 바꿀 장작이 없고 코인이 있으면 「장작으로」 탭부터 연다
+  exSetDir(!hasWood && state.inv.coins > 0 && exMaxCoins() > 0 ? 'wood' : 'coin');
+  $('exSay').textContent = exDir === 'wood' ? '코인을 장작으로 바꿔 줄까? 몇 개 바꿀지 넣고 「환전하기」를 눌러 줘 🪵'
+    : hasWood ? '몇 개 바꿀래? 숫자를 넣고 「환전하기」를 눌러 줘 🪵' : '장작이 모자라네. 장작을 패 오면 코인으로 바꿔 줄게 🪓';
   $('exPanel').classList.remove('hidden');
   if (!isTouch) setTimeout(() => { $('exInput').focus(); $('exInput').select(); }, 0); // 모바일은 키보드가 바로 올라오지 않게
 }
 function closeExchange() { $('exPanel').classList.add('hidden'); if (document.activeElement === $('exInput')) $('exInput').blur(); }
 function doExchange() {
-  const coins = Math.floor(exNum() / CFG.EXCHANGE_WOOD), use = coins * CFG.EXCHANGE_WOOD;
-  if (coins < 1 || use > exMaxWood()) { renderExchange(); return; }
-  net.send({ t: 'exchange', wood: use });
+  if (exDir === 'wood') {
+    const k = exNum();
+    if (k < 1 || k > exMaxCoins()) { renderExchange(); return; }
+    net.send({ t: 'exchange', dir: 'wood', coins: k });
+  } else {
+    const coins = Math.floor(exNum() / CFG.EXCHANGE_WOOD), use = coins * CFG.EXCHANGE_WOOD;
+    if (coins < 1 || use > exMaxWood()) { renderExchange(); return; }
+    net.send({ t: 'exchange', wood: use });
+  }
   $('exGo').disabled = true; // 답이 오면 다시 그린다 (두 번 눌림 방지)
 }
 $('exInput').addEventListener('input', () => renderExchange());
 $('exInput').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); doExchange(); }
   else if (e.key === 'Escape') { e.preventDefault(); closeExchange(); }
-  else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); exSet(exNum() + (e.key === 'ArrowUp' ? 1 : -1) * CFG.EXCHANGE_WOOD); }
+  else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); exSet(exNum() + (e.key === 'ArrowUp' ? 1 : -1) * exStep()); }
   e.stopPropagation();
 });
-for (const b of $('exPanel').querySelectorAll('.ex-step')) b.onclick = () => exSet(Math.floor(exNum() / CFG.EXCHANGE_WOOD) * CFG.EXCHANGE_WOOD + Number(b.dataset.d));
-$('exMax').onclick = () => exSet(exMaxWood());
+for (const b of $('exPanel').querySelectorAll('.ex-step')) b.onclick = () => { const st = exStep(); exSet(Math.floor(exNum() / st) * st + Number(b.dataset.d) * st); };
+for (const t of $('exPanel').querySelectorAll('.ex-tab')) t.onclick = () => { if (t.dataset.dir !== exDir) { exSetDir(t.dataset.dir); $('exSay').textContent = exDir === 'wood' ? '코인을 장작으로 바꿔 줄게 · 🪙1개에 장작 5개 🪵' : '장작을 코인으로 바꿔 줄게 · 장작 5개에 🪙1개 🪙'; } };
+$('exMax').onclick = () => exSet(exMax());
 $('exGo').onclick = doExchange;
 $('exClose').onclick = closeExchange;
 
@@ -1991,8 +2033,9 @@ function promptFor(it) {
   if (it.type === 'festBooth') return inv.coins >= CFG.FESTIVAL_PRICE ? [`<kbd>E</kbd> ✦ 페스티벌 가루 사기 <small>(코인 🪙${CFG.FESTIVAL_PRICE}개)</small>`] : [`✦ 페스티벌 가루는 코인 🪙${CFG.FESTIVAL_PRICE}개 <small>(지금 코인 ${inv.coins}개 · 💱 도토리에게 장작을 코인으로 바꿔요)</small>`, true];
   if (it.type === 'exchange') {
     const E = EXCHANGE[state.zone], n = Math.floor(inv.wood / CFG.EXCHANGE_WOOD);
-    return n > 0 ? [`<kbd>E</kbd> 💱 ${E.name}에게 장작을 코인으로 바꾸기 <small>(장작 ${CFG.EXCHANGE_WOOD}개 = 코인 1개 · 지금 장작 ${inv.wood}개)</small>`]
-      : [`💱 ${E.name}: 장작 ${CFG.EXCHANGE_WOOD}개를 코인 🪙1개로 바꿔 줘요 <small>(지금 장작 ${inv.wood}개 · 장작을 패 오거나 창고에서 꺼내 와요)</small>`, true];
+    if (n > 0) return [`<kbd>E</kbd> 💱 ${E.name}의 환전소 <small>(장작 ${CFG.EXCHANGE_WOOD}개 ⇄ 코인 1개 · 지금 장작 ${inv.wood}개 · 코인 ${inv.coins}개)</small>`];
+    if (inv.coins > 0 && inv.wood + CFG.EXCHANGE_WOOD <= CFG.MAX_WOOD) return [`<kbd>E</kbd> 💱 ${E.name}에게 코인을 장작으로 바꾸기 <small>(코인 1개 = 장작 ${CFG.EXCHANGE_WOOD}개 · 지금 코인 ${inv.coins}개)</small>`];
+    return [`💱 ${E.name}: 장작 ${CFG.EXCHANGE_WOOD}개 ⇄ 코인 🪙1개로 바꿔 줘요 <small>(지금 장작 ${inv.wood}개 · 코인 ${inv.coins}개)</small>`, true];
   }
   if (it.type === 'food') {
     const F = FOODS[it.shop.id];
@@ -2429,7 +2472,7 @@ function actionFor(it) {
   if (it.type === 'dance') return { icon: '🎵', label: '춤추기' };
   if (it.type === 'arenaNpc') return { icon: '💬', label: '말 걸기' };
   if (it.type === 'festBooth') return state.inv.coins >= CFG.FESTIVAL_PRICE ? { icon: '✦', label: '가루 사기' } : null;
-  if (it.type === 'exchange') return state.inv.wood >= CFG.EXCHANGE_WOOD ? { icon: '🪙', label: '환전' } : null;
+  if (it.type === 'exchange') return state.inv.wood >= CFG.EXCHANGE_WOOD || (state.inv.coins > 0 && state.inv.wood + CFG.EXCHANGE_WOOD <= CFG.MAX_WOOD) ? { icon: '🪙', label: '환전' } : null;
   if (it.type === 'food') { const F = FOODS[it.shop.id]; return !state.food && state.inv.coins >= F.price ? { icon: F.e, label: `사기 🪙${F.price}` } : null; }
   if (it.type === 'pit') {
     const p = it.pit;

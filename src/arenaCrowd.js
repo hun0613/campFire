@@ -14,7 +14,7 @@ const STAGE = { x: ARENA.stage.x, z: ARENA.stage.z };
 const PEOPLE = [
   { id: 'seller', name: '민트', title: '페스티벌 가루 상인', icon: '✦', look: { skin: '#ffe0c7', hair: '#ff8fc8', shirt: '#7c5cff', pants: '#3a2f5a', hat: 'beanie' },
     at: (() => { const b = ARENA.booth; return { x: b.x - Math.sin(b.ry) * 0.35, z: b.z - Math.cos(b.ry) * 0.35, ry: b.ry }; })(), moves: ['wave', 'hop'], every: 9,
-    lines: ['장작 10개면 ✦ 페스티벌 가루 하나! 무대가 들썩여요', '객석 모닥불에 앉아서 뿌려야 터져요 🔥', '오늘 밤 무대, 우리가 함께 만들어요 ✨'] },
+    lines: ['코인 5개면 ✦ 페스티벌 가루 하나! 무대가 들썩여요', '객석 모닥불에 앉아서 뿌려야 터져요 🔥', '오늘 밤 무대, 우리가 함께 만들어요 ✨'] },
   { id: 'fan1', name: '하나', title: '맨 앞줄 팬', icon: '🙌', look: { skin: '#f6c9a0', hair: '#2b2220', shirt: '#f2a93b', pants: '#3d4a6b', hat: 'cap' },
     at: { x: -6.5, z: 306.5 }, look_at: STAGE, moves: ['clap', 'hop', 'love'], every: 4.5,
     lines: ['이 노래 진짜 좋아요!', '다음 곡도 기대돼요 🎶', '같이 박수 쳐요 👏'] },

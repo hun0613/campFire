@@ -16,7 +16,7 @@ export const CFG = {
   CHOP_COOLDOWN: 450,
   DAILY_COINS: 5,          // 매일 00시(한국 시간) 용돈: 이보다 적으면 이 수로 채운다 (v1.25: 30 리셋 → 5 채움, 모아 둔 코인은 그대로)
   SHARE_BONUS: 5,          // 💌 공유 보너스 (하루 한 번, v1.25: 10 → 5)
-  LEGEND_PRICE: 10,        // 루미 상점: ✦ 특별한 가루 한 개 값
+  LEGEND_PRICE: 3,         // 루미 상점: ✦ 특별한 가루 한 개 값 (v1.26.2: 10 → 3, 하루 용돈 5로 가루 하나 + 음식 하나)
   MAX_COINS: 999,          // 코인 최대 보유량 (v1.25: 환전 한도가 없어서 99 → 999)
   EXCHANGE_WOOD: 5,        // 💱 환전: 장작 몇 개에 코인 1개 (v1.25)
   FOOD_BITE_MS: 4000,      // 🍢 한 입 먹고 다음 입까지 (ms)
@@ -431,7 +431,7 @@ export const LEGEND_POWDERS = {
   // 찻집 할머니만 주는 가루 (가루 공방 · 무작위 선물에는 없다). 힘든 마음엔 풍등, 좋은 마음엔 팡팡
   lanterns: { name: '✦ 위로의 풍등 가루', desc: '따뜻한 풍등이 모닥불에서 천천히 밤하늘로 떠올라요', color: '#ffb066', bg: 'radial-gradient(circle at 50% 38%, #fff3c4, #ffb066 45%, #d9603a)', gift: true },
   cheers: { name: '✦ 축하의 팡팡 가루', desc: '모닥불 둘레에서 작은 축포가 팡팡 터지고 색종이가 흩날려요', color: '#ff7eb6', bg: 'conic-gradient(#ffd447, #ff7eb6, #7ee0ff, #9dff8a, #ffd447)', gift: true },
-  // 🎤 아레나 부스에서 장작 10개로만 받는 가루. 아레나 객석 모닥불에서만 뿌릴 수 있다 (무대 전체가 터지는 큰 연출)
+  // 🎤 아레나 부스에서 코인 5개로만 받는 가루. 아레나 객석 모닥불에서만 뿌릴 수 있다 (무대 전체가 터지는 큰 연출)
   festival: { name: '✦ 페스티벌 가루', desc: '내 모닥불 둘레로 불기둥이 솟고, 머리 위에서 축포가 터지고, 반짝이 꽃가루가 쏟아져요 · 무대 조명도 함께 (아레나 객석 모닥불에서만)', color: '#ff5cc8', bg: 'conic-gradient(from 200deg, #7c5cff, #ff5cc8, #ffb347, #5cf0ff, #7c5cff)', gift: true, arena: true },
 };
 /** 가루 공방에서 팔고 무작위 선물로 나오는 ✦ 특별한 가루 (선물 전용 가루는 뺀다) */
