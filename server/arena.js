@@ -113,7 +113,7 @@ const sentMem = new Map(); // id → 보낸 알림 키 (노션에 쓰기 전에�
 const mergeSent = (a, b) => [...new Set([...String(a || '').split(','), ...String(b || '').split(',')].filter(Boolean))].join(',');
 const hasSent = (e, key) => String(e.sent || '').split(',').includes(key);
 /** 한국 시간 「12월 3일 (수) 20:15」 */
-function kstLabel(ms) {
+export function kstLabel(ms) {
   const d = new Date(ms + 9 * 3600e3);
   return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 (${'일월화수목금토'[d.getUTCDay()]}) ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
 }

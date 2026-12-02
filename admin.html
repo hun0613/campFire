@@ -6,6 +6,9 @@
   <meta name="robots" content="noindex, nofollow" />
   <meta name="theme-color" content="#0b0e24" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="/admin.webmanifest" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-title" content="캠핑장 관리실" />
   <title>캠핑장 관리실</title>
   <link rel="preload" href="/fonts/Moneygraphy-Rounded.otf" as="font" type="font/otf" crossorigin />
   <link rel="stylesheet" href="/src/admin/admin.css" />
@@ -28,6 +31,7 @@
     <header class="top">
       <div class="brand"><span>🔥</span><b>캠핑장 관리실</b></div>
       <div class="stats" id="stats"></div>
+      <button class="btn ghost small hidden" id="pushBtn" title="새 무대 신청 · 새 신고가 들어오면 이 기기로 알림">🔔 알림 받기</button>
       <a class="btn ghost small" href="/" target="_blank" rel="noopener">게임 열기 ↗</a>
       <button class="btn ghost small" id="logout">로그아웃</button>
     </header>

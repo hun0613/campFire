@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import * as guestbook from './guestbook.js';
 import * as arena from './arena.js';
 import * as mod from './moderation.js';
+import * as adminPush from './adminPush.js';
 import * as ga from './analytics.js';
 import * as board from './board.js';
 import { releaseNotes } from './releases.js';
@@ -160,6 +161,20 @@ export async function handleAdmin(req, res, getStats, hooks = {}) {
       await board.remove(nm[1]);
       hooks.onBoardChange?.();
       send(res, 200, { ok: true });
+      return true;
+    }
+    // 🔔 관리자 알림 기기 (v1.27.3): 새 무대 신청 · 새 신고를 이 기기로
+    if (route === 'push' && req.method === 'GET') { send(res, 200, await adminPush.status(url.searchParams.get('endpoint') || '')); return true; }
+    if (route === 'push' && req.method === 'POST') {
+      const { sub, name } = await readJson(req);
+      await adminPush.add(sub, name);
+      send(res, 200, await adminPush.status(sub?.endpoint));
+      return true;
+    }
+    if (route === 'push' && req.method === 'DELETE') {
+      const { endpoint } = await readJson(req);
+      await adminPush.remove(String(endpoint || ''));
+      send(res, 200, await adminPush.status());
       return true;
     }
     // 🚨 이용자 신고: 목록 · 처리 · 무시 · 접속 제한 (v1.27.1). 표식(기기 값)은 같은 사람 신고를 묶어 보는 데만 쓴다

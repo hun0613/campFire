@@ -67,7 +67,85 @@ async function start() {
   loadGuestbook(); // 방명록은 미리 불러 두고 답글 대기 수를 탭에 표시
   loadArena(); // 무대 신청 대기 수도 탭에 표시
   loadReports(); // 처리할 신고 수도 탭에 표시
+  initPush();
+  openHashTab();
 }
+
+// ---------------------------------------------------------------- 🔔 관리자 알림 (v1.27.3): 새 무대 신청 · 새 신고를 이 기기로
+const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64u8 = (s) => { const b = atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+const push$ = { key: '', mine: false, count: 0, busy: false };
+function deviceName() {
+  const ua = navigator.userAgent;
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad|Macintosh.*Mobile/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : '기기';
+  const br = /Edg\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? '삼성 인터넷' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /Safari/.test(ua) ? 'Safari' : '';
+  const app = matchMedia('(display-mode: standalone)').matches || navigator.standalone ? ' 앱' : '';
+  return `${os}${br ? ` · ${br}` : ''}${app}`;
+}
+async function swReg() {
+  try { await navigator.serviceWorker.register('/sw.js'); } catch { return null; }
+  return Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), 5000))]);
+}
+async function currentSub() { try { return await (await swReg())?.pushManager.getSubscription(); } catch { return null; } }
+function renderPush() {
+  const b = $('pushBtn');
+  b.classList.toggle('hidden', !push$.key);
+  b.textContent = push$.mine ? `🔔 알림 켜짐${push$.count > 1 ? ` · ${push$.count}대` : ''}` : '🔕 알림 받기';
+  b.classList.toggle('on', push$.mine);
+  b.title = push$.mine ? '이 기기로 새 무대 신청 · 새 신고 알림을 받고 있어요. 누르면 이 기기 알림을 꺼요' : '새 무대 신청 · 새 신고가 들어오면 이 기기로 알림을 받아요';
+}
+async function initPush() {
+  const b = $('pushBtn');
+  if (!canPush()) {
+    // 아이폰 · 아이패드 사파리 탭은 웹 푸시를 받을 수 없다 → 홈 화면 앱 안내
+    if (/iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) {
+      b.classList.remove('hidden'); b.textContent = '🔕 알림 받기';
+      b.onclick = () => alert('아이폰 · 아이패드는 사파리 공유 버튼 → 「홈 화면에 추가」로 관리실을 추가한 뒤, 홈 화면 아이콘으로 열어야 알림을 받을 수 있어요.');
+    }
+    return;
+  }
+  try {
+    const sub = await currentSub();
+    const st = await api(`push${sub ? `?endpoint=${encodeURIComponent(sub.endpoint)}` : ''}`);
+    if (!st.on) return; // 서버에 알림 키가 없다
+    Object.assign(push$, { key: st.publicKey, mine: st.mine, count: st.count });
+    if (!st.store) toast('⚠️ 관리자 알림 저장소(노션)가 없어 서버를 다시 켜면 등록이 풀려요');
+    renderPush();
+  } catch (e) { if (e.message !== 'unauthorized') console.warn('[push]', e.message); }
+  b.onclick = togglePush;
+}
+async function togglePush() {
+  if (push$.busy) return;
+  push$.busy = true; $('pushBtn').disabled = true;
+  try {
+    if (push$.mine) {
+      const sub = await currentSub();
+      const st = await api('push', { method: 'DELETE', body: { endpoint: sub?.endpoint || '' } });
+      Object.assign(push$, { mine: false, count: st.count });
+      toast('이 기기 알림을 껐어요');
+    } else {
+      const perm = await Notification.requestPermission(); // 누른 순간에 묻기
+      if (perm !== 'granted') { toast('알림이 막혀 있어요. 브라우저 · 기기 설정에서 이 사이트 알림을 허용해 주세요'); return; }
+      const reg = await swReg();
+      if (!reg) throw new Error('서비스워커를 준비하지 못했어요');
+      const opts = { userVisibleOnly: true, applicationServerKey: b64u8(push$.key) };
+      let sub = await reg.pushManager.getSubscription();
+      try { if (!sub) sub = await reg.pushManager.subscribe(opts); } catch { await sub?.unsubscribe?.(); sub = await reg.pushManager.subscribe(opts); }
+      const st = await api('push', { method: 'POST', body: { sub: sub.toJSON(), name: deviceName() } });
+      Object.assign(push$, { mine: st.mine, count: st.count });
+      toast('🔔 이제 새 무대 신청 · 새 신고가 오면 이 기기로 알려 드려요');
+    }
+  } catch (e) { if (e.message !== 'unauthorized') toast(`알림을 설정하지 못했어요: ${e.message}`); }
+  finally { push$.busy = false; $('pushBtn').disabled = false; renderPush(); }
+}
+// 알림을 눌러 들어오면 그 탭으로 (#arena · #report)
+function openHashTab(hash = location.hash) {
+  const t = String(hash || '').replace('#', '');
+  const btn = t && document.querySelector(`.tab[data-tab="${t}"]`);
+  if (btn) btn.click();
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'notify-open') openHashTab(e.data.hash); });
+
 function renderStats() {
   $('stats').innerHTML = [
     `v${esc(stats.version)}`,

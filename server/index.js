@@ -12,6 +12,7 @@ import {
 import * as arena from './arena.js';
 import * as push from './push.js';
 import * as mod from './moderation.js';
+import * as adminPush from './adminPush.js';
 import * as guestbook from './guestbook.js';
 import * as weather from './weather.js';
 import * as daily from './daily.js';
@@ -1009,6 +1010,7 @@ function handle(ws, ctx, m) {
         const r = await arena.apply({ vid, title: info.title || m.title, channel: info.channel, dur: info.duration || 0, by: me.name, msg: mod.clean(m.msg), at, tag: me.tag, sub: m.sub });
         ctx.arenaPending = false;
         if (!r.ok) { send(ws, { t: 'arenaFail', text: r.why, taken: !!r.taken }); return; }
+        adminPush.notify({ title: '🎤 새 무대 신청', body: `${r.item.by} · ${arena.kstLabel(r.item.at)} · ${r.item.title}`, url: '/admin#arena', tag: 'admin-arena' });
         send(ws, { t: 'arenaApplied', item: { id: r.item.id, title: r.item.title, at: r.item.at, status: r.item.status }, mine: arena.mine(me.tag), held: arena.held() });
       }).catch((e) => { ctx.arenaPending = false; console.error('[arena]', e.message); send(ws, { t: 'arenaFail', text: '신청하지 못했어요. 잠시 후 다시 시도해 주세요' }); });
       break;
@@ -1074,7 +1076,10 @@ function handle(ws, ctx, m) {
       const target = [...players.values()].find((q) => q.tag && q.tag === tag);
       me.lastReport = now; ctx.reportPending = true;
       mod.report({ by: me.name, byTag: me.tag, name: target?.name || String(m.name || '').slice(0, 24), tag, reason: m.reason, note: m.note }, now)
-        .then((r) => send(ws, { t: 'reported', ...r }))
+        .then((r) => {
+          send(ws, { t: 'reported', ...r });
+          if (r.ok) adminPush.notify({ title: '🚨 새 신고 접수', body: `「${target?.name || String(m.name || '').slice(0, 24) || '이름 없는 캠퍼'}」 · ${m.reason}`, url: '/admin#report', tag: 'admin-report' });
+        })
         .catch((e) => { console.error('[report]', e.message); send(ws, { t: 'reported', ok: false, why: '신고하지 못했어요. 잠시 후 다시 시도해 주세요' }); })
         .finally(() => { ctx.reportPending = false; });
       break;
