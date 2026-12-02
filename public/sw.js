@@ -3,7 +3,7 @@
 // - 페이지는 네트워크 우선 (멀티플레이 게임이라 항상 최신 서버에 붙도록)
 // - 서버가 꺼져 있으면 안내 화면
 const CACHE = 'campfire-v5';
-const PRECACHE = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/icon.svg'];
+const PRECACHE = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/icon.svg', '/badge-96.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
@@ -27,7 +27,7 @@ self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data?.text() }; }
   e.waitUntil(self.registration.showNotification(d.title || '🔥 불멍 캠핑장', {
-    body: d.body || '', icon: '/icon-192.png', badge: '/icon-192.png', tag: d.tag || 'campfire', renotify: true, data: { url: d.url || '/' }, lang: 'ko',
+    body: d.body || '', icon: '/icon-192.png', badge: '/badge-96.png', tag: d.tag || 'campfire', renotify: true, data: { url: d.url || '/' }, lang: 'ko',
   }));
 });
 self.addEventListener('notificationclick', (e) => {
