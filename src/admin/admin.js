@@ -980,7 +980,7 @@ function renderArena() {
         </div>
       </div>
       <div class="arena-act">
-        <label>공연 시각 <input type="datetime-local" step="1800" value="${e.at ? kstInput(e.at) : ''}" class="arena-at" /></label>
+        <label>공연 시각 <input type="datetime-local" step="900" value="${e.at ? kstInput(e.at) : ''}" class="arena-at" /></label>
         ${e.status !== '승인' ? '<button class="btn small" data-a="승인">✅ 승인</button>' : '<button class="btn small" data-a="save">💾 시각 바꾸기</button>'}
         ${e.status !== '거절' ? '<button class="btn ghost small" data-a="거절">거절</button>' : '<button class="btn ghost small" data-a="대기">대기로</button>'}
         <button class="btn ghost small" data-a="del">🗑 지우기</button>

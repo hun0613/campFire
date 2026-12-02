@@ -981,7 +981,7 @@ function handle(ws, ctx, m) {
       break;
     }
     case 'arenaOpen': { // 🎤 무대 신청 부스: 타임테이블 + 내 신청
-      send(ws, { t: 'arenaMenu', ...arenaState(), mine: arena.mine(me.tag, now), slotMin: arena.SLOT_MIN, maxDays: arena.MAX_DAYS, perDevice: arena.PER_DEVICE, hasKey: hasKey(), left: searchesLeft() });
+      send(ws, { t: 'arenaMenu', ...arenaState(), mine: arena.mine(me.tag, now), held: arena.held(now), slotMin: arena.SLOT_MIN, maxDays: arena.MAX_DAYS, perDevice: arena.PER_DEVICE, hasKey: hasKey(), left: searchesLeft() });
       break;
     }
     case 'arenaApply': {
@@ -997,8 +997,8 @@ function handle(ws, ctx, m) {
         if (!info.ok) { ctx.arenaPending = false; send(ws, { t: 'arenaFail', text: info.why }); return; }
         const r = await arena.apply({ vid, title: info.title || m.title, channel: info.channel, dur: info.duration || 0, by: me.name, msg: m.msg, at, tag: me.tag });
         ctx.arenaPending = false;
-        if (!r.ok) { send(ws, { t: 'arenaFail', text: r.why }); return; }
-        send(ws, { t: 'arenaApplied', item: { id: r.item.id, title: r.item.title, at: r.item.at, status: r.item.status }, mine: arena.mine(me.tag) });
+        if (!r.ok) { send(ws, { t: 'arenaFail', text: r.why, taken: !!r.taken }); return; }
+        send(ws, { t: 'arenaApplied', item: { id: r.item.id, title: r.item.title, at: r.item.at, status: r.item.status }, mine: arena.mine(me.tag), held: arena.held() });
       }).catch((e) => { ctx.arenaPending = false; console.error('[arena]', e.message); send(ws, { t: 'arenaFail', text: '신청하지 못했어요. 잠시 후 다시 시도해 주세요' }); });
       break;
     }

@@ -1493,7 +1493,7 @@ $('musicCancel').addEventListener('click', closeMusicModal);
 $('musicQ').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMusicModal(); });
 
 // ---------------------------------------------------------------- 🎤 불멍 아레나 무대 신청 (아레나 승강장 앞 부스)
-const arena$ = { pick: null, mine: [], slotMin: 30, maxDays: 14, busy: false };
+const arena$ = { pick: null, mine: [], held: [], slotMin: 15, maxDays: 14, busy: false };
 const arenaOpen = () => !$('arenaModal').classList.contains('hidden');
 function arenaErr(text) { $('arenaErr').textContent = text || ''; $('arenaErr').classList.toggle('hidden', !text); }
 function openArena({ view = false } = {}) {
@@ -1520,7 +1520,7 @@ function renderArenaTable() {
   $('arenaMine').innerHTML = arena$.mine.length ? `<div class="mm-list-title">🙋 내 신청</div>${arena$.mine.map((e) => `<div class="ar-row"><span class="ar-at">${e.at ? kstWhen(e.at) : '-'}</span><span class="ar-t" data-mq>${escHtml(e.title)}</span><small>${STATUS_TXT[e.status] || e.status}</small></div>`).join('')}` : '';
   marqueeAll($('arenaModal')); // 긴 제목은 흐르게
 }
-/** 날짜 (오늘부터 maxDays 일) · 시각 (30분 칸). 이미 잡힌 무대 · 10분 안 칸은 고를 수 없다 */
+/** 날짜 (오늘부터 maxDays 일) · 시각 (15분 칸). 이미 잡힌 무대 · 먼저 들어온 신청 · 10분 안 칸은 고를 수 없다 */
 function renderArenaWhen() {
   const now = serverNow(), slot = arena$.slotMin * 60e3, day0 = Date.parse(`${kstDay(now)}T00:00:00+09:00`);
   const daySel = $('arenaDay'), prevDay = daySel.value;
@@ -1529,14 +1529,15 @@ function renderArenaWhen() {
     return `<option value="${d}">${i === 0 ? '오늘 ' : i === 1 ? '내일 ' : ''}${kstWhen(d).replace(/ \d\d:\d\d$/, '')}</option>`;
   }).join('');
   if (prevDay && [...daySel.options].some((o) => o.value === prevDay)) daySel.value = prevDay;
-  const busy = (t) => arena.table.some((e) => t < e.at + Math.min(900, e.dur || 600) * 1000 + 2000 && e.at < t + slot);
+  const hit = (t) => (e) => t < e.at + Math.min(900, e.dur || 600) * 1000 + 2000 && e.at < t + slot;
+  const busy = (t) => (arena.table.some(hit(t)) ? '무대 있음' : arena$.held.some(hit(t)) ? '신청 있음' : '');
   const fill = () => {
     const d = Number(daySel.value), timeSel = $('arenaTime'), prev = timeSel.value;
     let html = '';
     for (let t = d; t < d + 86400e3; t += slot) {
       const off = t < now + 10 * 60e3, taken = !off && busy(t);
       if (off) continue;
-      html += `<option value="${t}"${taken ? ' disabled' : ''}>${kstWhen(t, { day: false })}${taken ? ' (무대 있음)' : ''}</option>`;
+      html += `<option value="${t}"${taken ? ' disabled' : ''}>${kstWhen(t, { day: false })}${taken ? ` (${taken})` : ''}</option>`;
     }
     timeSel.innerHTML = html || '<option value="">이 날은 남은 칸이 없어요</option>';
     if (prev && [...timeSel.options].some((o) => o.value === prev && !o.disabled)) timeSel.value = prev;
@@ -1592,7 +1593,7 @@ $('arenaSend').addEventListener('click', () => {
 $('arenaClose').addEventListener('click', closeArena);
 closeOnBackdrop($('arenaModal'), closeArena);
 net.on('arenaMenu', (m) => {
-  Object.assign(arena$, { mine: m.mine || [], slotMin: m.slotMin || 30, maxDays: m.maxDays || 14 });
+  Object.assign(arena$, { mine: m.mine || [], held: m.held || [], slotMin: m.slotMin || 15, maxDays: m.maxDays || 14 });
   arena.setState(m);
   renderArenaTable();
   renderArenaWhen();
@@ -1601,13 +1602,18 @@ net.on('arenaMenu', (m) => {
 net.on('arenaApplied', (m) => {
   arena$.busy = false; $('arenaSend').disabled = false;
   arena$.mine = m.mine || [];
+  arena$.held = m.held || arena$.held;
   arenaPick(null); $('arenaMsg').value = '';
   renderArenaTable();
+  renderArenaWhen();
   UI.toast(`🎤 신청했어요! ${kstWhen(m.item.at)} 「${m.item.title}」 · 운영자가 확인하면 타임테이블에 올라가요`, 5200);
   sound.gift();
   track('arena_apply');
 });
-net.on('arenaFail', (m) => { arena$.busy = false; $('arenaSend').disabled = false; arenaErr(m.text); });
+net.on('arenaFail', (m) => {
+  arena$.busy = false; $('arenaSend').disabled = false; arenaErr(m.text);
+  if (m.taken && arenaOpen()) net.send({ t: 'arenaOpen' }); // 그새 누가 잡은 칸이면 시각 목록을 새로 받아 막는다
+});
 net.on('musicMenu', (m) => {
   Object.assign(music$, { left: m.left, hasKey: m.hasKey, resetAt: m.resetAt });
   renderQuota();

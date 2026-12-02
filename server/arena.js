@@ -8,7 +8,7 @@ const VERSION = '2022-06-28';
 const REFRESH_MS = 60_000;
 export const DEFAULT_DUR = 600; // 곡 길이를 모를 때 (영상이 재생되면 실제 길이로 고친다)
 export const MAX_DUR = 15 * 60; // 한 무대는 15분까지
-export const SLOT_MIN = 30;     // 신청은 30분 칸 단위
+export const SLOT_MIN = 15;     // 신청은 15분 칸 단위 (v1.26.5, 예전 30분)
 export const MAX_DAYS = 14;     // 2주 뒤까지 신청
 export const PER_DEVICE = 2;    // 한 기기가 동시에 걸어 둘 수 있는 신청 (대기 + 앞으로 할 무대)
 export const MSG_LEN = 60;
@@ -109,10 +109,14 @@ export function mine(tag, now = Date.now()) {
 }
 const busyFor = (tag, now) => items.filter((e) => e.tag === tag && (e.status === '대기' || (e.status === '승인' && endOf(e) > now))).length;
 
-/** 칸이 승인된 무대와 겹치는지 (except: 자기 자신) */
-function overlaps(at, dur, except) {
+/** 칸이 승인된 무대와 겹치는지 (except: 자기 자신, withHeld: 승인 대기 신청도 「이미 있는 무대」로 친다) */
+function overlaps(at, dur, except, withHeld = false) {
   const end = at + Math.min(MAX_DUR, dur || DEFAULT_DUR) * 1000 + 2000;
-  return items.find((e) => e.id !== except && e.status === '승인' && e.at && e.at < end && at < endOf(e)) || null;
+  return items.find((e) => e.id !== except && (e.status === '승인' || (withHeld && e.status === '대기')) && e.at && e.at < end && at < endOf(e)) || null;
+}
+/** 승인을 기다리는 신청이 잡아 둔 시각 (게임 부스에서 그 칸을 「신청 있음」으로 막는다) */
+export function held(now = Date.now()) {
+  return items.filter((e) => e.status === '대기' && e.at && endOf(e) > now).map(({ at, dur }) => ({ at, dur }));
 }
 
 /** 게임에서 신청 */
@@ -122,13 +126,16 @@ export async function apply({ vid, title, channel, dur, by, msg, at, tag }, now 
   if (at > now + MAX_DAYS * 86400e3) return { ok: false, why: `${MAX_DAYS}일 안의 칸만 신청할 수 있어요` };
   if (dur > MAX_DUR) return { ok: false, why: `한 무대는 ${MAX_DUR / 60}분까지예요. 더 짧은 곡을 골라 주세요` };
   if (tag && busyFor(tag, now) >= PER_DEVICE) return { ok: false, why: `신청은 한 사람이 ${PER_DEVICE}곡까지 걸어 둘 수 있어요 (끝나거나 거절되면 다시 신청)` };
-  if (overlaps(at, dur)) return { ok: false, why: '그 시각엔 이미 무대가 잡혀 있어요. 다른 칸을 골라 주세요' };
+  const o = overlaps(at, dur, undefined, true); // v1.26.5: 승인된 무대 + 먼저 들어온 신청과 겹치면 막는다
+  if (o) return { ok: false, taken: true, why: o.status === '승인' ? '그 시각엔 이미 무대가 잡혀 있어요. 다른 칸을 골라 주세요' : '그 시각엔 먼저 들어온 무대 신청이 있어요. 다른 칸을 골라 주세요' };
   const e = { id: '', title: String(title || '').slice(0, 120) || '제목 없는 곡', vid, channel: String(channel || '').slice(0, 80), by: String(by || '').slice(0, 24), msg: String(msg || '').trim().slice(0, MSG_LEN), at, status: '대기', dur: Math.round(dur) || 0, tag: tag || '', created: now };
-  if (notionOn()) {
-    const pg = await notion('pages', { parent: { database_id: DB }, properties: props(e) });
-    e.id = pg.id;
-  } else e.id = `local-${now}-${Math.random().toString(36).slice(2, 7)}`;
+  // 노션에 쓰는 동안 다른 사람이 같은 칸을 신청하지 못하게 먼저 목록에 넣어 둔다 (실패하면 뺀다)
+  e.id = `local-${now}-${Math.random().toString(36).slice(2, 7)}`;
   items.unshift(e);
+  if (notionOn()) {
+    try { e.id = (await notion('pages', { parent: { database_id: DB }, properties: props(e) })).id; }
+    catch (err) { items = items.filter((x) => x !== e); throw err; }
+  }
   return { ok: true, item: e };
 }
 
