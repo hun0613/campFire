@@ -142,6 +142,14 @@ function flagTexture(d, theme = 'clear', seed = 1) {
   return tex;
 }
 
+/** 깃발 그림 (테마 · 그림 번호마다 한 장만 만들어 나눠 쓴다: 아레나 깃발 · 가로등 배너 v1.26.6) */
+const flagTexCache = new Map();
+export function flagTex(theme, k) {
+  const id = FLAG_STYLE[theme] ? theme : 'clear', key = `${id}|${k % 2}`;
+  if (!flagTexCache.has(key)) flagTexCache.set(key, flagTexture(FLAG_STYLE[id][k % 2], id, (k % 2) + 3));
+  return flagTexCache.get(key);
+}
+
 let caneTex = null;
 function caneTexture() {
   if (caneTex) return caneTex;
@@ -378,7 +386,7 @@ function buildSet(id, root, colliders) {
   // ⑫ 🚩 페스티벌 깃발 (v1.26): 위가 둥글게 휜 세로 배너 깃발 — 승강장 ↔ 객석 흙길 양쪽(등 사이)과 아레나 바깥 가장자리. 테마 색
   {
     const FL = FLAG_STYLE[id];
-    const texs = FL.map((d, k) => flagTexture(d, id, k + 3));
+    const texs = FL.map((d, k) => flagTex(id, k));
     const mats = texs.map((t) => new THREE.MeshToonMaterial({ map: t, side: THREE.FrontSide, emissive: new THREE.Color('#ffffff'), emissiveMap: t, emissiveIntensity: 0.28 }));
     const cloth = flagGeometry();
     const poleMat = toon('#26232a');
