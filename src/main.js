@@ -1218,9 +1218,46 @@ $('chatLog').addEventListener('click', (e) => {
   if (!who || !who.dataset.tag || who.dataset.tag === me?.tag) return;
   blockTarget = { tag: who.dataset.tag, name: who.dataset.name };
   $('blockName').textContent = blockTarget.name;
+  $('blockMain').classList.remove('hidden'); $('reportBox').classList.add('hidden'); reportErr('');
+  $('reportReasons').querySelectorAll('button').forEach((b) => b.classList.remove('on')); $('reportNote').value = '';
   $('blockModal').classList.remove('hidden');
 });
 $('blockCancel').onclick = () => $('blockModal').classList.add('hidden');
+// 🚨 신고 (v1.27.1): 이유 고르기 → 서버가 최근 채팅과 함께 운영자에게 → 자동으로 차단
+function reportErr(t) { $('reportErr').textContent = t || ''; $('reportErr').classList.toggle('hidden', !t); }
+let reportBusy = false;
+$('reportOpen').onclick = () => { $('blockMain').classList.add('hidden'); $('reportBox').classList.remove('hidden'); };
+$('reportReasons').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  $('reportReasons').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+  reportErr('');
+});
+$('reportSend').onclick = () => {
+  const r = $('reportReasons').querySelector('.on')?.dataset.r;
+  if (!r) { reportErr('신고 이유를 골라 주세요'); return; }
+  if (!blockTarget || reportBusy) return;
+  reportBusy = true; $('reportSend').disabled = true;
+  net.send({ t: 'report', tag: blockTarget.tag, name: blockTarget.name, reason: r, note: $('reportNote').value.trim() });
+};
+net.on('reported', (m) => {
+  reportBusy = false; $('reportSend').disabled = false;
+  if (!m.ok) { reportErr(m.why || '신고하지 못했어요'); return; }
+  track('report');
+  if (blockTarget) $('blockOk').onclick(); // 신고한 캠퍼는 차단도 (차단 안내 대신 신고 안내)
+  UI.toast('🚨 신고했어요. 운영자가 확인하고 조치할게요 · 이 캠퍼는 차단했어요', 4600);
+});
+// 🚨 접속 제한된 기기: 다시 접속을 멈추고 안내
+net.on('banned', (m) => {
+  state.replaced = true;
+  const box = $('disconnected');
+  box.querySelector('.title').textContent = '접속이 제한됐어요 🚫';
+  const say = box.querySelector('.ban-say');
+  say.textContent = `이용 규칙을 어겨 ${m.until ? `${kstWhen(m.until)}까지` : '앞으로'} 캠핑장에 들어올 수 없어요. 문의: enjoycampfire@gmail.com`;
+  say.classList.remove('hidden');
+  box.querySelector('.btn').classList.add('hidden');
+  box.classList.remove('hidden');
+  $('join')?.classList.add('hidden');
+});
 $('blockOk').onclick = () => {
   $('blockModal').classList.add('hidden');
   if (!blockTarget) return;
@@ -1229,7 +1266,7 @@ $('blockOk').onclick = () => {
   // 이미 떠 있는 말풍선 · 채팅도 숨긴다
   for (const el of $('chatLog').querySelectorAll(`.msg[data-tag="${CSS.escape(blockTarget.tag)}"]`)) el.remove();
   for (const r of remotes.values()) if (r.tag === blockTarget.tag) r.ch.bubbleWrap?.replaceChildren();
-  UI.toast(`🚫 ${blockTarget.name}님을 차단했어요. 이 기기에서 채팅이 보이지 않아요`, 4000);
+  if (!reportBusy && $('reportBox').classList.contains('hidden')) UI.toast(`🚫 ${blockTarget.name}님을 차단했어요. 이 기기에서 채팅이 보이지 않아요`, 4000);
   track('block');
   blockTarget = null;
 };

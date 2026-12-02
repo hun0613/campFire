@@ -193,6 +193,7 @@
           <span><kbd>드래그</kbd> 시점 (위로 끌면 하늘 보기)</span><span><kbd>휠</kbd> 줌</span><span><kbd>V</kbd> 시점</span><span><kbd>M</kbd> 음악</span><span><kbd>Enter</kbd> 채팅</span>
         </div>
         <button class="install-btn link-btn hidden" data-icon="install">홈 화면에 앱으로 설치하기 <small>전체 화면으로 즐겨요</small></button>
+        <div class="help-legal">🚨 불편한 캠퍼는 채팅에서 이름을 눌러 차단 · 신고할 수 있어요 · <a href="/privacy" target="_blank" rel="noopener">개인정보처리방침</a> · 문의 <a href="mailto:enjoycampfire@gmail.com">enjoycampfire@gmail.com</a></div>
         <button class="btn" id="helpClose">알겠어요!</button>
       </div>
     </div>
@@ -292,9 +293,26 @@
 
   <div id="blockModal" class="overlay hidden">
     <div class="card help-card block-card">
-      <div class="title small">🚫 <span id="blockName"></span>님을 차단할까요?</div>
-      <div class="store-say">차단하면 이 기기에서 이 캠퍼의 채팅과 말풍선이 보이지 않아요.<br>안내서(?)에서 언제든 풀 수 있어요.</div>
-      <button class="btn" id="blockOk" type="button">차단하기</button>
+      <div class="title small"><span id="blockName"></span>님</div>
+      <div id="blockMain">
+        <div class="store-say">🚫 <b>차단</b>하면 이 기기에서 이 캠퍼의 채팅과 말풍선이 보이지 않아요 (안내서에서 언제든 풀 수 있어요).<br>🚨 불편한 말이나 행동은 <b>신고</b>해 주세요. 운영자가 확인하고 조치해요.</div>
+        <button class="btn" id="blockOk" type="button">🚫 차단하기</button>
+        <button class="btn report-btn" id="reportOpen" type="button">🚨 신고하기</button>
+      </div>
+      <div id="reportBox" class="hidden">
+        <div class="store-say">어떤 일이 있었나요? 신고하면 이 캠퍼의 최근 채팅이 함께 운영자에게 전달되고, 이 캠퍼는 자동으로 차단돼요.</div>
+        <div class="report-reasons" id="reportReasons">
+          <button type="button" data-r="욕설 · 비하">🤬 욕설 · 비하</button>
+          <button type="button" data-r="괴롭힘 · 위협">😣 괴롭힘 · 위협</button>
+          <button type="button" data-r="음란 · 폭력">🔞 음란 · 폭력</button>
+          <button type="button" data-r="광고 · 도배">📢 광고 · 도배</button>
+          <button type="button" data-r="개인정보 노출">🔒 개인정보 노출</button>
+          <button type="button" data-r="기타">💬 기타</button>
+        </div>
+        <textarea id="reportNote" class="report-note" maxlength="300" rows="2" placeholder="더 알려 줄 내용 (선택)"></textarea>
+        <div id="reportErr" class="mm-err hidden"></div>
+        <button class="btn report-btn" id="reportSend" type="button">🚨 신고 보내기</button>
+      </div>
       <button class="btn ghost" id="blockCancel" type="button">취소</button>
     </div>
   </div>
@@ -338,6 +356,7 @@
   <div id="disconnected" class="overlay hidden">
     <div class="card">
       <div class="title small">연결이 끊겼어요 🌙</div>
+      <div class="store-say ban-say hidden"></div>
       <button class="btn" onclick="location.reload()">다시 접속하기</button>
     </div>
   </div>

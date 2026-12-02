@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import * as guestbook from './guestbook.js';
 import * as arena from './arena.js';
+import * as mod from './moderation.js';
 import * as ga from './analytics.js';
 import * as board from './board.js';
 import { releaseNotes } from './releases.js';
@@ -161,6 +162,20 @@ export async function handleAdmin(req, res, getStats, hooks = {}) {
       send(res, 200, { ok: true });
       return true;
     }
+    // 🚨 이용자 신고: 목록 · 처리 · 무시 · 접속 제한 (v1.27.1). 표식(기기 값)은 같은 사람 신고를 묶어 보는 데만 쓴다
+    if (route === 'reports' && req.method === 'GET') {
+      const items = await mod.list();
+      const count = new Map(); for (const r of items) if (r.tag) count.set(r.tag, (count.get(r.tag) || 0) + 1);
+      send(res, 200, { items: items.map(({ byTag, tag, ...r }) => ({ ...r, who: tag ? tag.slice(0, 4) : '', times: count.get(tag) || 1 })), notion: mod.notionOn(), now: Date.now() });
+      return true;
+    }
+    const rm = route.match(/^reports\/([^/]+)$/);
+    if (rm && req.method === 'PATCH') {
+      const { status, days } = await readJson(req);
+      const item = await mod.update(rm[1], { status, days });
+      send(res, 200, { item: { ...item, tag: undefined, byTag: undefined } });
+      return true;
+    }
     // 🎤 아레나 무대 신청: 목록 · 승인/거절/대기 · 시각 바꾸기 · 지우기
     if (route === 'arena' && req.method === 'GET') {
       const items = await arena.refresh();
@@ -176,7 +191,7 @@ export async function handleAdmin(req, res, getStats, hooks = {}) {
     if (am && req.method === 'PATCH') {
       const { status, at } = await readJson(req);
       const item = await arena.update(am[1], { status, at });
-      send(res, 200, { item: { ...item, tag: undefined } });
+      send(res, 200, { item: { ...item, tag: undefined, push: undefined, sent: undefined, bell: !!item.push } });
       return true;
     }
     if (am && req.method === 'DELETE') {

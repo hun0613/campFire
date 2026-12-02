@@ -339,3 +339,6 @@ table.daily .rep-open:hover { background: rgba(255,179,107,.12); }
 .poster-days button { font: inherit; font-size: 12.5px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
 .poster-days button.on { background: #e0761c; border-color: #e0761c; color: #fff; }
 .poster-days .hint { margin: 0; font-size: 12px; }
+
+/* 🚨 신고 (v1.27.1) */
+.report-chat { white-space: pre-wrap; word-break: break-all; background: #fbf6ec; border-radius: 10px; padding: 8px 10px; margin: 6px 0; font: 13px/1.5 ui-monospace, Menlo, monospace; max-height: 160px; overflow: auto; }

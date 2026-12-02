@@ -1018,6 +1018,15 @@ body.in-tent #chatInput::placeholder { color: #ffcf8a; }
 .block-card { width: min(380px, calc(100vw - 24px)); }
 .block-card .title.small { font-size: 21px; word-break: keep-all; }
 .block-card .btn.ghost { margin-top: 10px; }
+.block-card .btn { margin-top: 10px; }
+.block-card .report-btn { background: linear-gradient(#f6d2c4, #eab09c); color: #7a2e17; }
+.report-reasons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0 8px; }
+.report-reasons button { font: inherit; font-size: 14px; padding: 9px 6px; border-radius: 12px; border: 2px solid #f1dfba; background: #fffdf8; color: var(--brown); cursor: pointer; }
+.report-reasons button.on { border-color: #e0763c; background: #fde8dc; color: #8a3a12; font-weight: 700; }
+.report-note { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; padding: 8px 10px; border-radius: 12px; border: 2px solid #f1dfba; background: #fffdf8; color: var(--brown); resize: none; }
+.ban-say { margin: 8px 0 4px; }
+.help-legal { text-align: center; font-size: 12.5px; color: var(--brown-2); margin: 10px 0 4px; line-height: 1.6; word-break: keep-all; }
+.help-legal a { color: #c9621f; }
 .block-info { margin-top: 12px; font-size: 13.5px; color: var(--brown-2); text-align: center; }
 .block-info .link-btn { display: inline; width: auto; padding: 2px 10px; margin: 0 0 0 6px; font-size: 13px; }
 

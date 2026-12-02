@@ -11,6 +11,7 @@ import {
 } from '../shared/config.js';
 import * as arena from './arena.js';
 import * as push from './push.js';
+import * as mod from './moderation.js';
 import * as guestbook from './guestbook.js';
 import * as weather from './weather.js';
 import * as daily from './daily.js';
@@ -57,6 +58,7 @@ server.on('request', (req, res) => {
 server.on('request', (req, res) => {
   if (req.url === '/admin' || req.url === '/admin/') req.url = '/admin.html';
   if (req.url === '/lab' || req.url === '/lab/') req.url = '/lab.html'; // 불멍 디자인 시스템
+  if (req.url === '/privacy' || req.url === '/privacy/') req.url = '/privacy.html'; // 🔒 개인정보처리방침 (스토어 등록용 공개 주소, v1.27.1)
   if (!isProd && req.url?.startsWith('/api/ds/')) handleDs(req, res); // 불멍 디자인 시스템의 디자인 점검 → 노션 (로컬 서버에서만)
   if (req.url?.startsWith('/api/admin/')) handleAdmin(req, res, () => ({ players: players.size }), { onBoardChange: () => broadcast({ t: 'boardUpdate' }), arenaAdd: adminAddShow });
 });
@@ -306,8 +308,13 @@ async function adminAddShow(body) {
 let showWas = '';
 const arenaState = () => ({ show: arena.current(), table: arena.timetable() });
 arena.setOnChange(() => broadcast({ t: 'arena', ...arenaState() }));
+// 🚨 관리실에서 접속 제한 → 지금 접속해 있으면 바로 내보낸다
+mod.setOnBan((tag, until) => {
+  for (const [w, c] of ctxs) if (c.me?.tag === tag) { send(w, { t: 'banned', until: until === Infinity ? 0 : until }); setTimeout(() => w.close(), 300); }
+});
 function showTick(now) {
   arena.tick();
+  mod.tick(); // 🚨 접속 제한 목록 (노션에서 바꿔도 5분 안에)
   const cur = arena.current(now);
   const key = cur ? `${cur.id}|${cur.startedAt}|${cur.endsAt}` : '';
   if (key === showWas) return;
@@ -453,7 +460,8 @@ function handle(ws, ctx, m) {
 
   if (m.t === 'join') {
     if (ctx.me) return;
-    const name = String(m.name || '').trim().slice(0, 12) || `캠퍼${nextId}`;
+    let name = String(m.name || '').trim().slice(0, 12) || `캠퍼${nextId}`;
+    if (mod.isBad(name)) name = `캠퍼${nextId}`; // 🚨 욕설 이름은 「캠퍼N」으로
     const L = m.look || {};
     const look = {
       skin: pickColor(L.skin, LOOKS.skin),
@@ -463,6 +471,8 @@ function handle(ws, ctx, m) {
       hat: LOOKS.hat.some((h) => h.id === L.hat) ? L.hat : 'none',
     };
     const pid = typeof m.pid === 'string' && PID.test(m.pid) ? m.pid : null;
+    const until = mod.bannedUntil(tagOf(pid)); // 🚨 접속 제한된 기기
+    if (until) { send(ws, { t: 'banned', until: until === Infinity ? 0 : until }); setTimeout(() => ws.close(), 300); return; }
     // 같은 기기로 다시 들어오면(다른 탭 등) 예전 접속은 정리한다
     if (pid) {
       for (const [otherWs, otherCtx] of ctxs) {
@@ -996,7 +1006,7 @@ function handle(ws, ctx, m) {
       ctx.arenaPending = true;
       checkStageVideo(vid).then(async (info) => {
         if (!info.ok) { ctx.arenaPending = false; send(ws, { t: 'arenaFail', text: info.why }); return; }
-        const r = await arena.apply({ vid, title: info.title || m.title, channel: info.channel, dur: info.duration || 0, by: me.name, msg: m.msg, at, tag: me.tag, sub: m.sub });
+        const r = await arena.apply({ vid, title: info.title || m.title, channel: info.channel, dur: info.duration || 0, by: me.name, msg: mod.clean(m.msg), at, tag: me.tag, sub: m.sub });
         ctx.arenaPending = false;
         if (!r.ok) { send(ws, { t: 'arenaFail', text: r.why, taken: !!r.taken }); return; }
         send(ws, { t: 'arenaApplied', item: { id: r.item.id, title: r.item.title, at: r.item.at, status: r.item.status }, mine: arena.mine(me.tag), held: arena.held() });
@@ -1021,7 +1031,7 @@ function handle(ws, ctx, m) {
       if (now - (me.lastGb || 0) < 5000 || me.gbPending) { send(ws, { t: 'gbFail', text: '방금 남겼어요. 잠시 후에 다시 남길 수 있어요' }); return; }
       me.lastGb = now;
       me.gbPending = true;
-      guestbook.write(me.name, text)
+      guestbook.write(me.name, mod.clean(text))
         .then((entry) => {
           send(ws, { t: 'gbWrote', entry });
           bump(me, 'guestbook');
@@ -1058,10 +1068,23 @@ function handle(ws, ctx, m) {
       } else broadcast(msg, ws);
       break;
     }
+    case 'report': { // 🚨 채팅에서 이름을 눌러 신고
+      if (ctx.reportPending || now - (me.lastReport || 0) < 3000) { send(ws, { t: 'reported', ok: false, why: '조금만 천천히 신고해 주세요' }); return; }
+      const tag = typeof m.tag === 'string' ? m.tag.slice(0, 32) : '';
+      const target = [...players.values()].find((q) => q.tag && q.tag === tag);
+      me.lastReport = now; ctx.reportPending = true;
+      mod.report({ by: me.name, byTag: me.tag, name: target?.name || String(m.name || '').slice(0, 24), tag, reason: m.reason, note: m.note }, now)
+        .then((r) => send(ws, { t: 'reported', ...r }))
+        .catch((e) => { console.error('[report]', e.message); send(ws, { t: 'reported', ok: false, why: '신고하지 못했어요. 잠시 후 다시 시도해 주세요' }); })
+        .finally(() => { ctx.reportPending = false; });
+      break;
+    }
     case 'chat': {
-      const text = String(m.text || '').replace(/\s+/g, ' ').trim().slice(0, 120);
-      if (!text || now - me.lastChat < 400) return;
+      const raw = String(m.text || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (!raw || now - me.lastChat < 400) return;
       me.lastChat = now;
+      mod.noteChat(me.tag, raw, now); // 🚨 신고 근거 (15분만 메모리에)
+      const text = mod.clean(raw);
       updateTent(me, ws);
       if (me.tent) {
         // 텐트 안 대화: 같은 텐트 안 사람에게만

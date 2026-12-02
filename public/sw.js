@@ -49,7 +49,7 @@ self.addEventListener('fetch', (e) => {
   if (req.mode === 'navigate') {
     e.respondWith(
       fetch(req)
-        .then((res) => { caches.open(CACHE).then((c) => c.put('/', res.clone())); return res; })
+        .then((res) => { if (url.pathname === '/') caches.open(CACHE).then((c) => c.put('/', res.clone())); return res; }) // 게임 첫 화면만 (개인정보처리방침 등은 덮어쓰지 않게)
         .catch(() => new Response(OFFLINE_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })),
     );
     return;

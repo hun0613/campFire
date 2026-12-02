@@ -66,6 +66,7 @@ async function start() {
   loadStats(); // 첫 화면은 통계
   loadGuestbook(); // 방명록은 미리 불러 두고 답글 대기 수를 탭에 표시
   loadArena(); // 무대 신청 대기 수도 탭에 표시
+  loadReports(); // 처리할 신고 수도 탭에 표시
 }
 function renderStats() {
   $('stats').innerHTML = [
@@ -79,8 +80,9 @@ function renderStats() {
 document.querySelectorAll('.tab').forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x === b));
-    for (const t of ['gb', 'stats', 'notice', 'arena', 'theme', 'gen']) $(`tab-${t}`).classList.toggle('hidden', b.dataset.tab !== t);
+    for (const t of ['gb', 'stats', 'notice', 'arena', 'report', 'theme', 'gen']) $(`tab-${t}`).classList.toggle('hidden', b.dataset.tab !== t);
     if (b.dataset.tab === 'arena') loadArena();
+    if (b.dataset.tab === 'report') loadReports();
     if (b.dataset.tab === 'theme') loadTheme();
     if (b.dataset.tab === 'notice' && !notice$.loaded) loadNotices();
     if (b.dataset.tab === 'stats' && !statsState.loaded) loadStats();
@@ -257,7 +259,7 @@ const statsState = { range: '7d', loaded: false, timer: null };
 const EVENT_LABEL = {
   game_join: '🏕️ 입장', wood_chop: '🪓 장작 패기', wood_store: '📦 장작 창고', fire_light: '🔥 불 붙이기', fire_sit: '🪵 모닥불 앉기', fire_stand: '🚶 일어나기',
   powder_use: '✨ 마법 가루', guestbook_write: '📖 방명록', music_play: '🎶 노래 틀기', view_toggle: '👁️ 시점 전환', stargaze: '🌌 하늘 보기', board_open: '📌 게시판 열기', quest_done: '💜 루미의 부탁', share: '💌 친구 초대',
-  shop_open: '✨ 루미 공방 열기', powder_buy: '🪙 가루 사기', coin_share_bonus: '🪙 공유 보너스', tent_enter: '🏕️ 텐트 들어가기', tent_sit: '🛋️ 텐트 소파', block: '🚫 차단', fire_feed: '🪵 장작 더 넣기', emote: '😊 감정 표현', trail_enter: '🌲 숲길 들어가기', trail_spot: '⭐ 숲길 쉼터', npc_talk: '🏡 주민과 이야기', gfx_set: '🖥️ 화질 고르기', gfx_auto: '🖥️ 자동 화질 낮춤', balloon_board: '🎈 열기구 타기', balloon_arrive: '🎈 열기구 도착', arena_timetable: '🎤 타임테이블 팻말', arena_booth: '🎤 무대 신청 부스', arena_apply: '🎤 무대 신청', festival_buy: '✦ 페스티벌 가루', jump: '🦘 점프', coin_exchange: '💱 장작 환전', food_buy: '🍢 음식 사기', food_eat: '😋 음식 다 먹기', exchange_open: '💱 환전 창 열기', festival_show: '✦ 페스티벌 쇼', push_subscribe: '🔔 알림 받기',
+  shop_open: '✨ 루미 공방 열기', powder_buy: '🪙 가루 사기', coin_share_bonus: '🪙 공유 보너스', tent_enter: '🏕️ 텐트 들어가기', tent_sit: '🛋️ 텐트 소파', block: '🚫 차단', fire_feed: '🪵 장작 더 넣기', emote: '😊 감정 표현', trail_enter: '🌲 숲길 들어가기', trail_spot: '⭐ 숲길 쉼터', npc_talk: '🏡 주민과 이야기', gfx_set: '🖥️ 화질 고르기', gfx_auto: '🖥️ 자동 화질 낮춤', balloon_board: '🎈 열기구 타기', balloon_arrive: '🎈 열기구 도착', arena_timetable: '🎤 타임테이블 팻말', arena_booth: '🎤 무대 신청 부스', arena_apply: '🎤 무대 신청', festival_buy: '✦ 페스티벌 가루', jump: '🦘 점프', coin_exchange: '💱 장작 환전', food_buy: '🍢 음식 사기', food_eat: '😋 음식 다 먹기', exchange_open: '💱 환전 창 열기', festival_show: '✦ 페스티벌 쇼', push_subscribe: '🔔 알림 받기', report: '🚨 신고',
 };
 const DEVICE_LABEL = { mobile: '📱 모바일', desktop: '💻 PC', tablet: '📟 태블릿' };
 const NVR_LABEL = { new: '🌱 처음 온 사람', returning: '🔁 다시 온 사람' };
@@ -943,6 +945,53 @@ $('themeList').addEventListener('click', async (e) => {
   if (!b) return;
   try { const st = await api('theme', { method: 'POST', body: { mode: b.dataset.mode } }); renderTheme(st); toast(`테마를 「${b.querySelector('b').textContent}」(으)로 바꿨어요`); }
   catch (err) { if (err.message !== 'unauthorized') toast(err.message); }
+});
+
+// ---------------------------------------------------------------- 🚨 이용자 신고 (v1.27.1)
+const report$ = { items: [], filter: '접수' };
+async function loadReports() {
+  try { const r = await api('reports'); report$.items = r.items; renderReports(); }
+  catch (e) { if (e.message !== 'unauthorized') $('reportList').innerHTML = `<p class="hint">불러오지 못했어요: ${esc(e.message)}</p>`; }
+}
+function renderReports() {
+  const now = Date.now(), all = report$.items;
+  const todo = all.filter((r) => r.status === '접수'), ban = all.filter((r) => r.status === '접속 제한' && (!r.until || r.until > now));
+  $('rTodo').textContent = todo.length; $('rBan').textContent = ban.length; $('rAll').textContent = all.length;
+  const badge = $('reportBadge'); badge.textContent = todo.length; badge.classList.toggle('hidden', !todo.length);
+  const list = report$.filter === '접수' ? todo : report$.filter === '접속 제한' ? ban : all;
+  const pill = { 접수: '<span class="pill todo">접수</span>', 처리: '<span class="pill ok">처리</span>', 무시: '<span class="pill">무시</span>', '접속 제한': '<span class="pill no">접속 제한</span>' };
+  $('reportList').innerHTML = list.length ? list.map((r) => `<div class="gb-item report-item" data-id="${esc(r.id)}">
+      <div>${pill[r.status] || ''} <b>${esc(r.name)}</b> <span class="hint" style="margin:0">· ${esc(r.reason)}${r.who ? ` · 기기 ${esc(r.who)}… · 받은 신고 ${r.times}번` : ''}</span></div>
+      ${r.note ? `<div style="margin:4px 0">📝 ${esc(r.note)}</div>` : ''}
+      <pre class="report-chat">${r.chat ? esc(r.chat) : '(신고 직전 15분 동안 보낸 채팅이 없어요)'}</pre>
+      <div class="hint" style="margin:2px 0">신고 ${r.created ? kstLabel(r.created) : '-'} · 신고자 ${esc(r.by || '-')}${r.status === '접속 제한' ? ` · ${r.until ? `${kstLabel(r.until)}까지 제한` : '영구 제한'}` : ''}</div>
+      <div class="arena-act">
+        ${r.status !== '처리' ? '<button class="btn small" data-s="처리">✅ 처리 완료</button>' : ''}
+        ${r.status !== '무시' ? '<button class="btn ghost small" data-s="무시">무시</button>' : ''}
+        <button class="btn ghost small" data-s="접속 제한" data-d="1">🚫 1일 제한</button>
+        <button class="btn ghost small" data-s="접속 제한" data-d="7">🚫 7일 제한</button>
+        <button class="btn ghost small" data-s="접속 제한" data-d="0">⛔ 영구 제한</button>
+        ${r.status === '접속 제한' ? '<button class="btn ghost small" data-s="처리">🔓 제한 풀기</button>' : ''}
+      </div>
+    </div>`).join('') : `<p class="hint">${report$.filter === '접수' ? '처리할 신고가 없어요 🙌' : '아직 없어요.'}</p>`;
+}
+$('reportFilter').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  report$.filter = b.dataset.f;
+  $('reportFilter').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+  renderReports();
+});
+$('reportReload').onclick = loadReports;
+$('reportList').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-s]'); if (!b) return;
+  const id = b.closest('.report-item').dataset.id, status = b.dataset.s, days = Number(b.dataset.d || 0);
+  if (status === '접속 제한' && !confirm(`이 캠퍼를 ${days ? `${days}일 동안` : '영구히'} 접속 제한할까요? 지금 접속해 있으면 바로 내보내져요`)) return;
+  try {
+    const { item } = await api(`reports/${encodeURIComponent(id)}`, { method: 'PATCH', body: { status, days } });
+    const r = report$.items.find((x) => x.id === id); if (r) Object.assign(r, { status: item.status, until: item.until });
+    renderReports();
+    toast(status === '접속 제한' ? '접속 제한했어요' : `「${status}」(으)로 바꿨어요`);
+  } catch (err) { if (err.message !== 'unauthorized') toast(err.message); }
 });
 
 // ---------------------------------------------------------------- 🎤 불멍 아레나 무대 신청 · 타임테이블
