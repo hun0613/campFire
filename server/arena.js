@@ -2,6 +2,8 @@
 // - 게임 속 무대 신청 부스에서 곡(유튜브) · 원하는 시각 · 한마디를 신청한다 → 노션 「🎤 아레나 무대 신청」에 「대기」로 한 줄
 // - 관리실 🎤 아레나 탭(또는 노션)에서 「승인」하면 타임테이블에 올라가고, 그 시각에 아레나 대형 전광판에서 모두 함께 듣는다
 // - 노션 키가 없으면(로컬 테스트) 서버 메모리에만 둔다
+// - 🔔 (v1.27) 신청할 때 알림을 받기로 하면 구독 정보를 그 신청 줄에 함께 둔다 → 승인됐을 때 · 시작 10분 전에 푸시 알림
+import * as push from './push.js';
 const TOKEN = process.env.NOTION_TOKEN || '';
 const DB = (process.env.NOTION_ARENA_DB || '424fcf3f62108120bc83e040a42f0a1b').replace(/-/g, '');
 const VERSION = '2022-06-28';
@@ -15,7 +17,7 @@ export const MSG_LEN = 60;
 
 export const notionOn = () => !!TOKEN;
 
-let items = []; // [{ id, title, vid, channel, by, msg, at, status, dur, tag, created }]
+let items = []; // [{ id, title, vid, channel, by, msg, at, status, dur, tag, created, push, sent }]  push = 알림 구독 JSON · sent = 보낸 알림 기록
 let loadedAt = 0;
 let loading = null;
 let onChange = () => {};
@@ -51,6 +53,8 @@ function fromPage(pg) {
     dur: Number(p['곡 길이(초)']?.number) || 0,
     tag: plain(p['기기']?.rich_text).slice(0, 32),
     created: Date.parse(pg.created_time) || 0,
+    push: plain(p['알림 구독']?.rich_text).trim(),
+    sent: plain(p['알림 보냄']?.rich_text).trim(),
   };
 }
 const props = (e) => ({
@@ -63,6 +67,8 @@ const props = (e) => ({
   상태: { select: { name: e.status } },
   '곡 길이(초)': { number: e.dur || null },
   기기: { rich_text: rt(e.tag) },
+  '알림 구독': { rich_text: rt(e.push) },
+  '알림 보냄': { rich_text: rt(e.sent) },
 });
 
 async function reload() {
@@ -79,15 +85,47 @@ async function reload() {
   } while (cursor && out.length < 400);
   const before = JSON.stringify(timetable(Date.now()));
   items = out.filter((e) => /^[A-Za-z0-9_-]{11}$/.test(e.vid));
+  for (const e of items) { const m = sentMem.get(e.id); if (m) e.sent = mergeSent(e.sent, m); } // 노션에 쓰는 중이던 기록도 잃지 않게
   loadedAt = Date.now();
   if (JSON.stringify(timetable(Date.now())) !== before) onChange();
 }
 
-/** 1분마다 노션에서 다시 읽는다 (노션에서 직접 승인 · 시각을 바꿔도 게임에 반영) */
+/** 1분마다 노션에서 다시 읽는다 (노션에서 직접 승인 · 시각을 바꿔도 게임에 반영) + 🔔 시작 10분 전 알림 */
+let pushCheckAt = 0;
 export function tick() {
   if (notionOn() && Date.now() - loadedAt > REFRESH_MS && !loading) {
     loading = reload().catch((e) => console.error('[arena] 노션 읽기 실패:', e.message)).finally(() => { loading = null; });
   }
+  const now = Date.now();
+  if (now - pushCheckAt > 20_000) {
+    pushCheckAt = now;
+    for (const e of items) {
+      if (e.status !== '승인' || !e.push || !e.at) continue;
+      const left = e.at - now, key = `10분:${e.at}`;
+      if (left > 10 * 60e3 || left < -60e3 || hasSent(e, key)) continue; // 시작 10분 전 ~ 시작 1분 뒤 사이에 한 번
+      notify(e, key, { title: '🎤 곧 내 무대가 시작돼요', body: `${left > 90e3 ? `${Math.round(left / 60e3)}분 뒤` : '지금'} 불멍 아레나에서 「${e.title}」 · 열기구 타고 무대 앞으로 와요 🔥` });
+    }
+  }
+}
+
+// ---------------------------------------------------------------- 🔔 알림
+const sentMem = new Map(); // id → 보낸 알림 키 (노션에 쓰기 전에도 두 번 보내지 않게)
+const mergeSent = (a, b) => [...new Set([...String(a || '').split(','), ...String(b || '').split(',')].filter(Boolean))].join(',');
+const hasSent = (e, key) => String(e.sent || '').split(',').includes(key);
+/** 한국 시간 「12월 3일 (수) 20:15」 */
+function kstLabel(ms) {
+  const d = new Date(ms + 9 * 3600e3);
+  return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 (${'일월화수목금토'[d.getUTCDay()]}) ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+}
+function notify(e, key, msg) {
+  e.sent = mergeSent(e.sent, key);
+  sentMem.set(e.id, mergeSent(sentMem.get(e.id), key));
+  const sub = e.push;
+  push.send(sub, { ...msg, url: '/?utm_source=push&utm_medium=notification&utm_campaign=arena_stage', tag: `stage-${e.id}` }).then((r) => {
+    if (r === 'gone' && e.push === sub) e.push = ''; // 알림을 껐거나 앱을 지웠다 → 구독 정보를 지운다
+    if (notionOn() && !e.id.startsWith('local-')) notion(`pages/${e.id}`, { properties: { '알림 보냄': { rich_text: rt(e.sent) }, '알림 구독': { rich_text: rt(e.push) } } }, 'PATCH').catch(() => {});
+    if (r !== 'fail') console.log(`[push] ${key} → ${r} 「${e.title}」`);
+  });
 }
 
 const endOf = (e) => e.at + Math.min(MAX_DUR, e.dur || DEFAULT_DUR) * 1000 + 2000;
@@ -120,7 +158,7 @@ export function held(now = Date.now()) {
 }
 
 /** 게임에서 신청 */
-export async function apply({ vid, title, channel, dur, by, msg, at, tag }, now = Date.now()) {
+export async function apply({ vid, title, channel, dur, by, msg, at, tag, sub }, now = Date.now()) {
   if (!Number.isFinite(at) || at % (SLOT_MIN * 60e3) !== 0) return { ok: false, why: '시각을 다시 골라 주세요' };
   if (at < now + 10 * 60e3) return { ok: false, why: '지금부터 10분 뒤 칸부터 신청할 수 있어요' };
   if (at > now + MAX_DAYS * 86400e3) return { ok: false, why: `${MAX_DAYS}일 안의 칸만 신청할 수 있어요` };
@@ -128,7 +166,7 @@ export async function apply({ vid, title, channel, dur, by, msg, at, tag }, now 
   if (tag && busyFor(tag, now) >= PER_DEVICE) return { ok: false, why: `신청은 한 사람이 ${PER_DEVICE}곡까지 걸어 둘 수 있어요 (끝나거나 거절되면 다시 신청)` };
   const o = overlaps(at, dur, undefined, true); // v1.26.5: 승인된 무대 + 먼저 들어온 신청과 겹치면 막는다
   if (o) return { ok: false, taken: true, why: o.status === '승인' ? '그 시각엔 이미 무대가 잡혀 있어요. 다른 칸을 골라 주세요' : '그 시각엔 먼저 들어온 무대 신청이 있어요. 다른 칸을 골라 주세요' };
-  const e = { id: '', title: String(title || '').slice(0, 120) || '제목 없는 곡', vid, channel: String(channel || '').slice(0, 80), by: String(by || '').slice(0, 24), msg: String(msg || '').trim().slice(0, MSG_LEN), at, status: '대기', dur: Math.round(dur) || 0, tag: tag || '', created: now };
+  const e = { id: '', title: String(title || '').slice(0, 120) || '제목 없는 곡', vid, channel: String(channel || '').slice(0, 80), by: String(by || '').slice(0, 24), msg: String(msg || '').trim().slice(0, MSG_LEN), at, status: '대기', dur: Math.round(dur) || 0, tag: tag || '', created: now, push: push.cleanSub(sub), sent: '' };
   // 노션에 쓰는 동안 다른 사람이 같은 칸을 신청하지 못하게 먼저 목록에 넣어 둔다 (실패하면 뺀다)
   e.id = `local-${now}-${Math.random().toString(36).slice(2, 7)}`;
   items.unshift(e);
@@ -146,7 +184,7 @@ export async function addByAdmin({ vid, title, channel, dur, by, msg, at }) {
   if (dur > MAX_DUR) throw new Error(`잘못된 곡: 한 무대는 ${MAX_DUR / 60}분까지예요`);
   const o = overlaps(at, dur);
   if (o) throw new Error(`잘못된 시각: 「${o.title}」 무대와 겹쳐요`);
-  const e = { id: '', title: String(title || '').slice(0, 120) || '제목 없는 곡', vid, channel: String(channel || '').slice(0, 80), by: String(by || '').slice(0, 24) || '캠핑장 주인장', msg: String(msg || '').trim().slice(0, MSG_LEN), at, status: '승인', dur: Math.round(dur) || 0, tag: 'admin', created: Date.now() };
+  const e = { id: '', title: String(title || '').slice(0, 120) || '제목 없는 곡', vid, channel: String(channel || '').slice(0, 80), by: String(by || '').slice(0, 24) || '캠핑장 주인장', msg: String(msg || '').trim().slice(0, MSG_LEN), at, status: '승인', dur: Math.round(dur) || 0, tag: 'admin', created: Date.now(), push: '', sent: '' };
   if (notionOn()) e.id = (await notion('pages', { parent: { database_id: DB }, properties: props(e) })).id;
   else e.id = `local-${e.created}-${Math.random().toString(36).slice(2, 7)}`;
   items.unshift(e);
@@ -172,8 +210,13 @@ export async function update(id, { status, at }) {
     if (o) throw new Error(`잘못된 시각: 「${o.title}」 무대와 겹쳐요`);
   }
   if (notionOn() && !id.startsWith('local-')) await notion(`pages/${id}`, { properties: { 상태: { select: { name: next.status } }, '공연 시각': { date: next.at ? { start: kstIso(next.at) } : null } } }, 'PATCH');
+  const wasOk = e.status === '승인';
   Object.assign(e, next);
   onChange();
+  // 🔔 승인되면 신청한 사람에게 알림 (앞으로 할 무대만, 한 번만)
+  if (!wasOk && e.status === '승인' && e.push && e.at > Date.now() && !hasSent(e, '승인')) {
+    notify(e, '승인', { title: '🎤 무대 신청이 승인됐어요!', body: `${kstLabel(e.at)} 불멍 아레나 무대에서 「${e.title}」이(가) 나와요. 시작 10분 전에 다시 알려 드릴게요` });
+  }
   return e;
 }
 export async function remove(id) {

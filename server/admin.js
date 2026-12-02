@@ -164,7 +164,7 @@ export async function handleAdmin(req, res, getStats, hooks = {}) {
     // 🎤 아레나 무대 신청: 목록 · 승인/거절/대기 · 시각 바꾸기 · 지우기
     if (route === 'arena' && req.method === 'GET') {
       const items = await arena.refresh();
-      send(res, 200, { items: items.map(({ tag, ...e }) => e), notion: arena.notionOn(), now: Date.now(), defaultDur: arena.DEFAULT_DUR });
+      send(res, 200, { items: items.map(({ tag, push, sent, ...e }) => ({ ...e, bell: !!push })), notion: arena.notionOn(), now: Date.now(), defaultDur: arena.DEFAULT_DUR });
       return true;
     }
     if (route === 'arena' && req.method === 'POST') { // 관리실에서 무대 바로 올리기

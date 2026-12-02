@@ -1458,6 +1458,9 @@ body.touch .gfx-opt[data-mode="high"] { display: none; } /* 휴대폰 · 태블�
 .ar-when { display: flex; gap: 6px; }
 .ar-when select, .ar-msg { flex: 1; min-width: 0; font: inherit; font-size: 15px; padding: 9px 10px; border-radius: 12px; border: 2px solid #f1dfba; background: #fffdf8; color: var(--brown); }
 .ar-msg { width: 100%; box-sizing: border-box; margin-top: 8px; }
+.ar-bell { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; color: var(--brown); cursor: pointer; user-select: none; }
+.ar-bell input { width: 18px; height: 18px; accent-color: #f0782a; margin: 0; }
+.ar-bell.hidden { display: none; }
 /* 아레나 · 열기구에서는 캠핑장 지도를 숨긴다 */
 body.in-arena #mapPanel, body.in-arena #radar, body.in-arena #mapToggle { display: none !important; }
 

@@ -10,6 +10,7 @@ import {
   TENTS, tentAt, tentLocal, kstDay, EGG, ARENA, BALLOON, balloonState, basketSlot, rideOf, inArena, clampArena, FOODS, FOOD_SHOPS, EXCHANGE,
 } from '../shared/config.js';
 import * as arena from './arena.js';
+import * as push from './push.js';
 import * as guestbook from './guestbook.js';
 import * as weather from './weather.js';
 import * as daily from './daily.js';
@@ -981,7 +982,7 @@ function handle(ws, ctx, m) {
       break;
     }
     case 'arenaOpen': { // 🎤 무대 신청 부스: 타임테이블 + 내 신청
-      send(ws, { t: 'arenaMenu', ...arenaState(), mine: arena.mine(me.tag, now), held: arena.held(now), slotMin: arena.SLOT_MIN, maxDays: arena.MAX_DAYS, perDevice: arena.PER_DEVICE, hasKey: hasKey(), left: searchesLeft() });
+      send(ws, { t: 'arenaMenu', ...arenaState(), mine: arena.mine(me.tag, now), held: arena.held(now), pushKey: push.publicKey(), slotMin: arena.SLOT_MIN, maxDays: arena.MAX_DAYS, perDevice: arena.PER_DEVICE, hasKey: hasKey(), left: searchesLeft() });
       break;
     }
     case 'arenaApply': {
@@ -995,7 +996,7 @@ function handle(ws, ctx, m) {
       ctx.arenaPending = true;
       checkStageVideo(vid).then(async (info) => {
         if (!info.ok) { ctx.arenaPending = false; send(ws, { t: 'arenaFail', text: info.why }); return; }
-        const r = await arena.apply({ vid, title: info.title || m.title, channel: info.channel, dur: info.duration || 0, by: me.name, msg: m.msg, at, tag: me.tag });
+        const r = await arena.apply({ vid, title: info.title || m.title, channel: info.channel, dur: info.duration || 0, by: me.name, msg: m.msg, at, tag: me.tag, sub: m.sub });
         ctx.arenaPending = false;
         if (!r.ok) { send(ws, { t: 'arenaFail', text: r.why, taken: !!r.taken }); return; }
         send(ws, { t: 'arenaApplied', item: { id: r.item.id, title: r.item.title, at: r.item.at, status: r.item.status }, mine: arena.mine(me.tag), held: arena.held() });

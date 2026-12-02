@@ -1495,7 +1495,29 @@ $('musicCancel').addEventListener('click', closeMusicModal);
 $('musicQ').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMusicModal(); });
 
 // ---------------------------------------------------------------- 🎤 불멍 아레나 무대 신청 (아레나 승강장 앞 부스)
-const arena$ = { pick: null, mine: [], held: [], slotMin: 15, maxDays: 14, busy: false };
+const arena$ = { pick: null, mine: [], held: [], slotMin: 15, maxDays: 14, busy: false, pushKey: '' };
+// 🔔 푸시 알림 (v1.27): 이 브라우저 · 앱이 알림을 받을 수 있는지 (아이폰은 홈 화면에 추가한 앱에서만)
+const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext && Notification.permission !== 'denied';
+const b64u8 = (s) => { const b = atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+/** 알림 구독 정보 (실패하면 null). 권한 묻기는 신청 버튼을 누른 순간에 (사용자 동작 안에서) */
+async function pushSub(key, perm) {
+  try {
+    if ((await perm) !== 'granted') return null;
+    const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), 4000))]);
+    if (!reg) return null;
+    const opts = { userVisibleOnly: true, applicationServerKey: b64u8(key) };
+    let sub = await reg.pushManager.getSubscription();
+    try { if (!sub) sub = await reg.pushManager.subscribe(opts); }
+    catch { await sub?.unsubscribe?.(); sub = await reg.pushManager.subscribe(opts); } // 예전 키로 구독돼 있었으면 다시
+    return sub?.toJSON() || null;
+  } catch { return null; }
+}
+function renderBell() {
+  const ok = !!arena$.pushKey && canPush();
+  $('arenaBellRow').classList.toggle('hidden', !ok);
+  if (ok) { try { $('arenaBell').checked = localStorage.getItem('arenaBell') !== '0'; } catch {} }
+}
+$('arenaBell').addEventListener('change', () => { try { localStorage.setItem('arenaBell', $('arenaBell').checked ? '1' : '0'); } catch {} });
 const arenaOpen = () => !$('arenaModal').classList.contains('hidden');
 function arenaErr(text) { $('arenaErr').textContent = text || ''; $('arenaErr').classList.toggle('hidden', !text); }
 function openArena({ view = false } = {}) {
@@ -1590,12 +1612,21 @@ $('arenaSend').addEventListener('click', () => {
   if (!at) { arenaErr('원하는 시각을 골라 주세요'); return; }
   arena$.busy = true;
   $('arenaSend').disabled = true;
-  net.send({ t: 'arenaApply', vid: arena$.pick.vid, url: arena$.pick.url, title: arena$.pick.title, at, msg: $('arenaMsg').value.trim() });
+  const msg = { t: 'arenaApply', vid: arena$.pick.vid, url: arena$.pick.url, title: arena$.pick.title, at, msg: $('arenaMsg').value.trim() };
+  const bell = !$('arenaBellRow').classList.contains('hidden') && $('arenaBell').checked;
+  if (!bell) { net.send(msg); return; }
+  const perm = Notification.permission === 'granted' ? 'granted' : Notification.requestPermission(); // 버튼을 누른 순간에 묻는다
+  pushSub(arena$.pushKey, perm).then((sub) => {
+    if (!sub) UI.toast('🔕 알림을 켤 수 없어서 알림 없이 신청할게요', 3600);
+    else track('push_subscribe', { where: 'arena' });
+    net.send({ ...msg, sub });
+  });
 });
 $('arenaClose').addEventListener('click', closeArena);
 closeOnBackdrop($('arenaModal'), closeArena);
 net.on('arenaMenu', (m) => {
-  Object.assign(arena$, { mine: m.mine || [], held: m.held || [], slotMin: m.slotMin || 15, maxDays: m.maxDays || 14 });
+  Object.assign(arena$, { mine: m.mine || [], held: m.held || [], slotMin: m.slotMin || 15, maxDays: m.maxDays || 14, pushKey: m.pushKey || '' });
+  renderBell();
   arena.setState(m);
   renderArenaTable();
   renderArenaWhen();

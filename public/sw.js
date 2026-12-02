@@ -22,6 +22,23 @@ const OFFLINE_HTML = `<!doctype html><html lang="ko"><head><meta charset="utf-8"
 .c{background:#fff8e8;color:#6b4a2b;border-radius:28px;padding:28px 30px;max-width:320px}b{font-size:22px}button{margin-top:16px;border:0;border-radius:16px;padding:12px 22px;font-size:16px;color:#fff;background:#f0782a}</style></head>
 <body><div class="c"><div style="font-size:44px">🌙</div><b>캠핑장 서버에 연결할 수 없어요</b><p>인터넷 연결을 확인하고,<br>잠시 후 다시 시도해 주세요.<br><small>(서버가 잠들어 있었다면 깨어나는 데 30초~1분 걸려요)</small></p><button onclick="location.reload()">다시 시도</button></div></body></html>`;
 
+// 🔔 푸시 알림 (v1.27): 내가 신청한 무대가 승인됐을 때 · 시작 10분 전
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data?.text() }; }
+  e.waitUntil(self.registration.showNotification(d.title || '🔥 불멍 캠핑장', {
+    body: d.body || '', icon: '/icon-192.png', badge: '/icon-192.png', tag: d.tag || 'campfire', renotify: true, data: { url: d.url || '/' }, lang: 'ko',
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || '/', self.location.origin).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    const open = list.find((c) => new URL(c.url).origin === self.location.origin);
+    return open ? open.focus() : self.clients.openWindow(url); // 이미 캠핑장이 열려 있으면 그 창으로
+  }));
+});
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
