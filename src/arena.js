@@ -16,6 +16,7 @@ import { tag } from './ds/tag.js';
 import { buildSkyRoute } from './skyroute.js';
 import { buildArenaDecor } from './arenaDecor.js';
 import { buildFoodCourt } from './arenaFood.js';
+import { buildArenaLamps } from './arenaLamps.js';
 
 const HOLE = new THREE.MeshBasicMaterial({ color: 0x000000, opacity: 0, blending: THREE.NoBlending, toneMapped: false, fog: false });
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
@@ -165,6 +166,7 @@ export class Arena {
     // 🎪 테마 장식 (v1.26): 기본 · 우중 · 설산 · 크리스마스 — 같은 자리 틀에 테마마다 다른 장식 (지금 테마만 보인다)
     this.decor = buildArenaDecor(this.root, { colliders: this.colliders, lowSpec });
     this.decor.set('clear');
+    this.lamps = buildArenaLamps(this.root, { colliders: this.colliders, lightSpots: this.lightSpots }); // 🏮 페스티벌 가로등 (v1.26.6)
     for (const [x, z] of [[-32, 310], [32, 310]]) this.colliders.push({ x, z, r: 2.6, theme: 'christmas' }); // 무대 양옆 큰 트리 (미리 넣어 둬야 걷기 판정에 들어간다)
     // 무대 앞을 비추는 빛 (조명 풀이 가까울 때만 켠다)
     for (const x of [-8, 8]) this.lightSpots.push({ pos: new THREE.Vector3(ARENA.stage.x + x, 4, ARENA.stage.z + DECK.d / 2 + 3), color: new THREE.Color('#ffc98a'), intensity: 12, distance: 26 });
@@ -241,7 +243,7 @@ export class Arena {
     this.food.setTheme(th);
     this.route.setTheme?.(th);
     this.stage.setTheme(th);
-    this.decor.set(th.id); this._style = th.id; this._info = '';
+    this.decor.set(th.id); this.lamps.setTheme(th.id); this._style = th.id; this._info = '';
   }
 
   // ---------------------------------------------------------------- music.js 가 쓰는 전광판 (Monitor 와 같은 모양)
