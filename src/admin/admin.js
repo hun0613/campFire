@@ -607,6 +607,30 @@ function arenaSection(r) {
     </div>`;
 }
 
+// 🐾 마시멜로 펫 (v1.28): 분양소 → 분양 → 장작 받기 · 자동 장작 패기까지, 펫별 분양 수, 알림 동의
+function petSection(r) {
+  const ev = (n) => r.events.find((e) => e.name === n) || { count: 0, users: 0 };
+  const x = r.extras || {};
+  const PET = { plain: '🤍 말랑이 (🪙15)', berry: '🩷 딸기말랑 (🪙40)', choco: '🤎 초코말랑 (🪙80)', toast: '🔥 노릇말랑 (🪙150)' };
+  const pets = (x.pets || []).filter((p) => PET[p.name]).map((p) => ({ label: PET[p.name], value: p.count, users: p.users })).sort((a, b) => b.value - a.value);
+  const petBody = pets.length ? barList(pets, { valueFmt: (n) => `${num(n)}마리`, sub: (v) => `${num(v.users)}명` })
+    : `<p class="hint">${x.petError ? '⏳ GA4 맞춤 측정기준(pet)이 막 등록돼 하루쯤 지나면 보여요' : '⏳ 데이터가 쌓이는 중이에요 (v1.28 이후)'}</p>`;
+  const steps = [['pet_open', '🐾 펫 창 · 분양소 열기'], ['pet_adopt', '🏠 분양받기'], ['pet_take', '🪵 모은 장작 받기'], ['pet_hunt', '🪓 자동 장작 패기 켜기/끄기']].map(([n, label]) => ({ label, ...ev(n) }));
+  const max = Math.max(1, ...steps.map((v) => v.users));
+  const funnel = `<ol class="quest-funnel">${steps.map((v, i) => `<li title="${esc(v.label)}: ${num(v.users)}명 · ${num(v.count)}번">
+      <span class="qf-no">${i + 1}</span><span class="bar-label">${esc(v.label)}</span>
+      <span class="bar-track"><span class="bar-fill${v.users ? '' : ' zero'}" style="width:${(v.users / max) * 100}%"></span></span>
+      <span class="bar-val">${num(v.users)}명</span></li>`).join('')}</ol>`;
+  return `<div class="card">
+      <h2>🐾 마시멜로 펫 <small>${RANGE_LABEL[r.range]}</small>${help('펫 기능이 쓰이는지 보는 칸이에요. 왼쪽은 펫 창을 연 사람 → 분양 → 장작 받기 → 자동 장작 패기까지 몇 명이 가는지, 오른쪽은 어떤 펫이 많이 분양됐는지예요.')}</h2>
+      <p class="peak">🏠 분양 <b>${num(ev('pet_adopt').count)}번</b> (${num(ev('pet_adopt').users)}명) · 🪵 장작 받기 ${num(ev('pet_take').count)}번 · ✨ 레벨 업 ${num(ev('pet_level').count)}번 · 🔔 펫 알림 설정 ${num(ev('pet_bell').count)}번 · 🔔 입장 알림 동의 ${num(ev('push_join').count)}번 · 🎤 무대 알림 ${num(ev('push_subscribe').count)}번 · 🚨 신고 ${num(ev('report').count)}번</p>
+      <div class="hours-2">
+        <div><p class="hint" style="margin:0">펫까지 가는 길 (사람 수)</p>${funnel}</div>
+        <div><p class="hint" style="margin:0">펫별 분양${help('분양소에서 분양받은 펫 종류예요 (사람 수는 아래 작은 글씨). 비싼 펫이 잘 안 팔리면 값이나 바구니 크기를 조정해 볼 수 있어요.')}</p>${petBody}</div>
+      </div>
+    </div>`;
+}
+
 function renderStats$(d) {
   if (!d.status?.on) { $('statsBody').innerHTML = setupGuide(d.status || {}); $('statsUpdated').textContent = ''; return; }
   const r = d.report, rt = d.realtime;
@@ -646,6 +670,7 @@ function renderStats$(d) {
 
     ${questSection(r)}
     ${arenaSection(r)}
+    ${petSection(r)}
 
     <div class="stats-2">
       <div class="card">
