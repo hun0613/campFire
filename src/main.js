@@ -40,9 +40,12 @@ import { FOOD_ICON, FOOD_LINES, FOOD_DONE } from './foodIcons.js';
 import { makeFood } from './foodModels.js';
 import { FLAG_SPOTS } from './arenaDecor.js';
 import { ARENA_LAMPS } from './arenaLamps.js';
+import { Pet } from './pets.js';
+import { create as createPetShop } from './elements/molecules/pet-shop.js';
 import {
   CFG, PITS, STUMPS, NPC, KEEPER, BOUNDS, RANGE, LOOKS, GUESTBOOK, BOARD, QUESTS, LEGEND_POWDERS, TENTS, FIRES, tentAt, tentLocal, EGG, kstDay, EMOTES, FENCE, GATES, SPOTS, LOUNGE_SEATS, SUNSET, ZONES, zonePath,
   ARENA, ARENA_PITS, BALLOON, TT_SIGN, inArena, STAGE_WALK, arenaFloor, clampArena, FOODS, FOOD_SHOPS, EXCHANGE,
+  PETS, PET_BY_ID, PET_SHOP, petInterval, PET_HUNT_SPOTS, PET_HUNT_SPEED,
 } from '../shared/config.js';
 
 const $ = (id) => document.getElementById(id);
@@ -125,7 +128,7 @@ document.querySelectorAll('.choices').forEach((box) => {
   new ResizeObserver(sync).observe(card);
   requestAnimationFrame(sync);
 }
-$('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoin(); });
+$('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoin(true); });
 // 🏕️ 입장 화면 배경: 일러스트 5장이 천천히 줌아웃되며 크로스 디졸브 (첫 장은 index.html 에서 미리 받는다)
 {
   const ART = ['campfire', 'stars', 'lanterns', 'festival', 'snow'];
@@ -154,9 +157,24 @@ $('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoi
 let joinPicked = null;
 const joinGate = new Promise((r) => { joinPicked = r; });
 let joinRequested = false;
-function doJoin() {
+// 🔔 입장 화면에서 알림 동의 (v1.28): 「캠핑장 입장」을 누른 순간(사용자 동작)에 브라우저 알림 허용을 한 번 묻는다
+//   아직 묻지 않은 기기에서만 칸을 보여 준다 (허용 · 차단한 기기, 알림을 못 받는 브라우저는 숨김). 끄고 들어가면 무대 · 펫 알림 모두 기본 꺼짐
+{
+  const ok = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext && Notification.permission === 'default';
+  $('joinPushRow').classList.toggle('hidden', !ok);
+  if (ok) $('joinPush').checked = store.get('joinPush', true) !== false;
+}
+function askPushOnJoin() {
+  if ($('joinPushRow').classList.contains('hidden')) return;
+  const want = $('joinPush').checked;
+  store.set('joinPush', want);
+  if (!want) { store.set('petBell', false); try { localStorage.setItem('arenaBell', '0'); } catch {} track('push_join', { on: false }); return; }
+  Notification.requestPermission().then((r) => track('push_join', { on: true, result: r })).catch(() => {});
+}
+function doJoin(byUser) {
   const btn = $('joinBtn');
   if (joinRequested) return;
+  if (byUser === true) askPushOnJoin(); // 사용자가 누른 순간에만 물을 수 있다 (자동 재입장은 묻지 않음)
   joinRequested = true;
   btn.disabled = true;
   btn.textContent = '입장 중…';
@@ -175,7 +193,7 @@ function setLoad(p, label) {
 }
 /** 로딩바를 올리고 한 번 화면에 그려지게 쉰다 (월드 만들기는 한 덩어리라 사이사이에서만 바가 움직인다) */
 const loadStep = (p, label) => { setLoad(p, label); return new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); };
-$('joinBtn').onclick = doJoin;
+$('joinBtn').onclick = () => doJoin(true);
 $('joinBtn').disabled = false;
 $('joinBtn').textContent = '캠핑장 입장 🏕️';
 { // 화면을 껐다 켜서 다시 접속한 경우: 입장 화면 없이 바로 들어간다
@@ -266,6 +284,22 @@ for (const [zone, E, look] of [
   ch.markEl.textContent = '💱';
   exchange[zone] = { E, booth, ch, zone };
 }
+// 🐾 마시멜로 펫분양소 (v1.28): 큰길 서쪽 끝 남쪽. 포포가 매대 뒤에 서서 큰길 쪽 손님을 본다
+const petShop = (() => {
+  const E = PET_SHOP, booth = createPetShop();
+  booth.group.position.set(E.x, 0, E.z); booth.group.rotation.y = E.ry;
+  scene.add(booth.group);
+  const c = Math.cos(E.ry), sn = Math.sin(E.ry);
+  booth.worldColliders = booth.colliders.map((o) => ({ x: E.x + o.x * c + o.z * sn, z: E.z - o.x * sn + o.z * c, r: o.r }));
+  const ch = new Character({ skin: '#ffe3cf', hair: '#f3d9a4', shirt: '#f7b6c8', pants: '#6b5a7a', hat: 'beanie' }, { name: `🐾 ${E.name} · 마시멜로 분양소`, kind: 'npc' });
+  ch.root.position.set(E.x - sn * 0.8, 0, E.z - c * 0.8); ch.root.rotation.y = E.ry;
+  ch.root.userData.ds = 'npc-petshop';
+  scene.add(ch.root);
+  ch.markEl.textContent = '🐾';
+  ch.markEl.style.display = 'none';
+  // 손님이 서는 곳 (매대 앞 큰길 쪽)
+  return { E, booth, ch, front: { x: E.x + sn * 1.6, z: E.z + c * 1.6 } };
+})();
 /** 🍢 푸드코트 손님 (v1.24): 가게마다 1~3명 줄 서고, 긴 테이블 옆에 몇 명씩 서서 먹는다 (자리는 늘 같게) */
 function foodGuests(food) {
   const out = [];
@@ -320,6 +354,7 @@ const colliders = [
   ...ARENA_PITS.map((p) => ({ x: p.x, z: p.z, r: 0.95 })),
   ...arena.colliders,
   ...exchange.camp.booth.worldColliders, ...exchange.arena.booth.worldColliders,
+  ...petShop.booth.worldColliders,
   ...crowd.colliders,
   ...fans.colliders,
   ...[...monitors.values()].map((m) => ({ x: m.pos.x, z: m.pos.z, r: 0.55 })),
@@ -688,6 +723,8 @@ net.on('welcome', (m) => {
   char.root.position.set(m.me.x, 0, m.me.z);
   scene.add(char.root);
   me = { char, x: m.me.x, z: m.me.z, ry: m.me.ry, name: m.me.name, tag: m.me.tag };
+  state.pushKey = m.pushKey || state.pushKey || '';
+  setPetFor(m.id, m.me.pet);
   state.zone = m.zone || 'camp'; state.ride = null;
   char.setOutfit(themeOf(state.theme).outfit);
   if (themeOf(state.theme).toast) setTimeout(() => UI.toast(themeOf(state.theme).toast, 5200), 2600); // 들어오자마자 오늘의 캠핑장 안내
@@ -742,16 +779,18 @@ net.on('welcome', (m) => {
 });
 
 net.on('join', (m) => { addRemote(m.player); updateOnline(); });
+// 🎈 바구니 안에서 걷는 다른 사람 (v1.28)
+net.on('rideMove', (m) => { const r = remotes.get(m.id); if (r && r.ride != null) r.rideOff = { x: m.x, z: m.z, ry: m.ry, anim: m.anim }; });
 // ---------------------------------------------------------------- 🎈 열기구 · 🎤 아레나
 net.on('arena', (m) => { arena.setState(m); if (!$('arenaModal').classList.contains('hidden')) renderArenaTable(); });
 net.on('ride', (m) => {
   if (m.id === state.myId) {
     if (!me) return;
     if (m.slot != null) {
-      state.ride = m.slot;
+      state.ride = m.slot; state.rideOff = null; state.rideSent = null;
       setView(false, { silent: true });
       cam.pitch = Math.max(cam.pitch, 0.35); cam.dist = Math.max(cam.dist, 15); // 커진 열기구가 다 보이게
-      UI.toast(`🎈 열기구에 탔어요! ${arena.b.at ? `${Math.ceil(arena.b.next)}초 뒤 출발해요` : ''} · 출발 전엔 E로 내릴 수 있어요`, 3600);
+      UI.toast(`🎈 열기구에 탔어요! ${arena.b.at ? `${Math.ceil(arena.b.next)}초 뒤 출발해요 · ` : ''}바구니 안에서 걸어 다닐 수 있어요 · 출발 전엔 E로 내릴 수 있어요${petMeshes.get(state.myId) && !petMeshes.get(state.myId).hunt ? ' · 🐾 펫은 머리 위에 폴짝!' : ''}`, 3800);
       track('balloon_board', { from: state.zone });
     } else {
       state.ride = null;
@@ -762,7 +801,7 @@ net.on('ride', (m) => {
   }
   const r = remotes.get(m.id);
   if (!r) return;
-  r.ride = m.slot;
+  r.ride = m.slot; r.rideOff = null;
   if (m.slot == null) { r.tx = m.x; r.tz = m.z; r.ch.root.position.set(m.x, world.heightAt(m.x, m.z), m.z); }
 });
 net.on('arrive', (m) => {
@@ -839,6 +878,7 @@ net.on('exchanged', (m) => {
 net.on('leave', (m) => {
   const r = remotes.get(m.id);
   if (r) { r.ch.dispose(); remotes.delete(m.id); }
+  setPetFor(m.id, null);
   updateOnline();
 });
 
@@ -980,6 +1020,239 @@ for (const t of $('exPanel').querySelectorAll('.ex-tab')) t.onclick = () => { if
 $('exMax').onclick = () => exSet(exMax());
 $('exGo').onclick = doExchange;
 $('exClose').onclick = closeExchange;
+
+// ---------------------------------------------------------------- 🐾 마시멜로 펫 (v1.28)
+// 펫분양소(포포)에서 코인으로 분양 → 모든 펫이 각자 바구니에 장작을 모은다 (접속하지 않아도). 한 마리를 데리고 다닌다 (모두의 화면에 보임)
+// 펫 위치는 서버로 보내지 않는다: 각자의 화면에서 주인을 보고 따라가게 그린다
+const petMeshes = new Map(); // 주인 id → Pet
+function setPetFor(id, pub) {
+  const cur = petMeshes.get(id);
+  const spot = pub?.hunt ? PET_HUNT_SPOTS[Math.abs(id) % PET_HUNT_SPOTS.length] : null; // 🪓 장작터는 주인 번호로 나눠 쓴다
+  if (cur && pub && cur.k === pub.k) { cur.lv = pub.lv; if (!!cur.hunt !== !!spot) cur.setHunt(spot); return; }
+  if (cur) { cur.dispose(); petMeshes.delete(id); }
+  if (!pub || !PET_BY_ID[pub.k]) return;
+  const p = new Pet(scene, pub.k, id === state.myId ? 1 : (id % 2 ? 1 : -1));
+  p.lv = pub.lv;
+  if (spot) p.setHunt(spot);
+  petMeshes.set(id, p);
+}
+const pet$ = { list: [], on: null, bell: false, hunt: false, tab: 'mine', at: 0, fullSeen: new Set(), busy: false };
+const petNow = () => Date.now() + state.clockOffset;
+// 🎈 열기구를 타면 펫은 주인 머리 위로 폴짝 (모자 높이만큼 더 위에)
+const HAT_TOP = { none: 0.38, straw: 0.52, beanie: 0.5, cap: 0.44 };
+const headTmp = new THREE.Vector3();
+function headTop(ch) {
+  ch.head.getWorldPosition(headTmp);
+  return { x: headTmp.x, y: headTmp.y + (HAT_TOP[ch.look?.hat] ?? 0.45), z: headTmp.z, ry: ch.root.rotation.y };
+}
+/** 지금 바구니에 든 장작 (서버가 알려 준 뒤로 흐른 시간만큼 화면에서 더 센다) */
+function petWood(q, now = petNow()) {
+  const cap = PET_BY_ID[q.k].cap;
+  if (q.w >= cap) return cap;
+  return Math.min(cap, q.w + Math.max(0, Math.floor((now - q.at) / q.iv)));
+}
+const nearPetShop = () => !!me && state.zone === 'camp' && state.ride == null && Math.hypot(me.x - petShop.front.x, me.z - petShop.front.z) < RANGE.npc + 1.5;
+const petIsOpen = () => !$('petPanel').classList.contains('hidden');
+const fmtIv = (ms) => { const s = Math.round(ms / 1000); return s >= 60 ? `${Math.floor(s / 60)}분${s % 60 ? ` ${s % 60}초` : ''}` : `${s}초`; };
+function updatePets(dt) {
+  const now = petNow();
+  const huntVisible = state.zone === 'camp' && state.ride == null && !state.tent; // 장작터는 캠핑장 바깥(텐트 밖)에서만 보인다
+  const myActive = pet$.list.find((q) => q.k === pet$.on);
+  const myWorking = !myActive || petWood(myActive, now) < PET_BY_ID[myActive.k].cap; // 바구니가 가득 차면 쉰다
+  for (const [id, pet] of petMeshes) {
+    let o;
+    let perch = null;
+    if (id === state.myId) {
+      if (!me) continue;
+      const pos = me.char.root.position;
+      o = { x: pos.x, z: pos.z, ry: me.char.root.rotation.y, visible: !state.tent, chopping: me.char.action?.name === 'chop' };
+      if (state.ride != null) perch = headTop(me.char);
+    } else {
+      const r = remotes.get(id);
+      if (!r) continue;
+      const pos = r.ch.root.position;
+      o = { x: pos.x, z: pos.z, ry: r.ch.root.rotation.y, visible: r.ch.root.visible && (r.ride != null || !tentAt(r.tx, r.tz)), chopping: r.ch.action?.name === 'chop' };
+      if (r.ride != null) perch = headTop(r.ch);
+    }
+    pet.update(dt, o, (x, z) => world.heightAt(x, z), { huntVisible, working: id === state.myId ? myWorking : true, perch });
+  }
+  // 내 펫: 등에 진 장작 · 바구니가 찼을 때 한 번 알려 주기
+  const mine = petMeshes.get(state.myId);
+  pet$.tick = (pet$.tick || 0) + dt;
+  if (pet$.tick < 1) return;
+  pet$.tick = 0;
+  let total = 0, anyFull = false;
+  for (const q of pet$.list) {
+    const D = PET_BY_ID[q.k], w = petWood(q, now);
+    total += w;
+    const full = w >= D.cap;
+    anyFull ||= full;
+    if (q.k === pet$.on && mine) mine.setFill(w / D.cap);
+    if (full && !pet$.fullSeen.has(q.k)) {
+      pet$.fullSeen.add(q.k);
+      if (pet$.at && now - pet$.at > 1500) { UI.toast(`🐾 ${D.name}의 바구니가 가득 찼어요! 🐾 버튼에서 장작 ${D.cap}개를 받아요`, 4200); if (q.k === pet$.on) mine?.celebrate(); }
+    } else if (!full) pet$.fullSeen.delete(q.k);
+  }
+  $('petCount').textContent = pet$.list.length ? total : '';
+  $('petBtn').classList.toggle('hunting', pet$.hunt);
+  $('petBtn').classList.toggle('has-full', anyFull);
+  if (petIsOpen()) renderPets();
+}
+function renderPets() {
+  const now = petNow(), inv = state.inv, near = nearPetShop();
+  if (!near && pet$.tab === 'shop') pet$.tab = 'mine'; // 분양은 포포의 분양소 앞에서만
+  $('petPanel').querySelector('.ex-tabs').classList.toggle('hidden', !near);
+  for (const t of $('petPanel').querySelectorAll('.ex-tab')) t.classList.toggle('on', t.dataset.tab === pet$.tab);
+  let html = '';
+  if (pet$.tab === 'mine') {
+    if (!pet$.list.length) html = `<div class="pet-empty">아직 함께하는 펫이 없어요.<br>큰길 서쪽 끝 <b>🐾 ${PET_SHOP.name}의 마시멜로 분양소</b>에서 코인으로 분양받으면, 장작을 대신 모아 줘요 🪵</div>`;
+    for (const P of PETS) {
+      const q = pet$.list.find((x) => x.k === P.id);
+      if (!q) continue;
+      const w = petWood(q, now), full = w >= P.cap, on = pet$.on === P.id;
+      const nextMs = full ? 0 : q.iv - ((now - q.at) % q.iv);
+      html += `<div class="pet-card${on ? ' on' : ''}">
+        <div class="pc-top"><span class="pc-ico" style="background:${P.body}">${P.icon}</span><b>${P.name}</b><small>Lv.${q.lv}</small>
+          <button class="btn ghost small pc-pick" data-k="${P.id}">${on ? '함께 다니는 중' : '데리고 다니기'}</button></div>
+        <div class="pc-bar${full ? ' full' : ''}"><i style="width:${(w / P.cap) * 100}%"></i><span>🪵 ${w} / ${P.cap}${full ? ' · 가득!' : ''}</span></div>
+        <div class="pc-sub">${full ? '바구니가 가득 차서 쉬고 있어요 💤' : `장작 1개 / ${fmtIv(q.iv)} · 다음 장작까지 ${nextMs < 60e3 ? '1분 안' : `약 ${Math.ceil(nextMs / 60e3)}분`}`}</div>
+        <div class="pc-xp"><i style="width:${q.need ? (q.cur / q.need) * 100 : 100}%"></i><span>${q.need ? `경험치 ${q.cur} / ${q.need}` : '최고 레벨 ✨'}</span></div>
+      </div>`;
+    }
+  } else {
+    html = PETS.map((P) => {
+      const owned = pet$.list.some((x) => x.k === P.id);
+      const btn = owned ? '<button class="btn small" disabled>함께하는 중</button>'
+        : near ? `<button class="btn small pc-buy" data-k="${P.id}"${inv.coins < P.price ? ' disabled' : ''}>🪙${P.price} 분양받기</button>`
+          : `<button class="btn small" disabled>🪙${P.price}</button>`;
+      return `<div class="pet-card shop">
+        <div class="pc-top"><span class="pc-ico" style="background:${P.body}">${P.icon}</span><b>${P.name}</b><small>${P.flavor}</small>${btn}</div>
+        <div class="pc-sub">바구니에 <b>장작 ${P.cap}개</b>까지 모아요</div>
+      </div>`;
+    }).join('') + `<div class="pet-note">${near ? `지금 코인 🪙${inv.coins}개 · 종류마다 한 마리씩` : `분양은 큰길 서쪽 끝 🐾 ${PET_SHOP.name}에게 가서 받아요`}<br>처음엔 장작 1개 / ${fmtIv(petInterval(1))}. 레벨이 오를수록 빨라져요 (Lv.10 ${fmtIv(petInterval(10))})<br>경험치: 펫이 모은 장작 · 데리고 다닐 때 내가 팬 장작 1개 = 1</div>`;
+  }
+  if (html !== pet$.html) { pet$.html = html; $('petList').innerHTML = html; } // 바뀐 게 있을 때만 (누르는 중인 버튼이 사라지지 않게)
+  const total = pet$.list.reduce((s, q) => s + petWood(q, now), 0);
+  $('petTake').textContent = total ? `🪵 모은 장작 받기 (${total}개)` : '🪵 아직 모은 장작이 없어요';
+  $('petTake').disabled = !total || pet$.busy;
+  $('petFoot').classList.toggle('hidden', pet$.tab !== 'mine' || !pet$.list.length);
+  $('petHunt').checked = pet$.hunt;
+  $('petHunt').disabled = !pet$.on;
+  $('petHuntSub').textContent = !pet$.on ? '데리고 다니는 펫을 먼저 골라 주세요'
+    : pet$.hunt ? `${PET_BY_ID[pet$.on].name}가 장작 마당 옆에서 패는 중 · ${PET_HUNT_SPEED}배 빠르게 (게임을 나가면 멈춰요)`
+      : `게임 중에 켜면 ${PET_BY_ID[pet$.on].name}가 장작 마당에서 직접 패요 · ${PET_HUNT_SPEED}배 빠르게`;
+  const pushOk = !!state.pushKey && canPush();
+  $('petBellRow').classList.toggle('hidden', !pushOk || !pet$.list.length);
+  if (!pet$.bellBusy) $('petBell').checked = pet$.bell; // 켜는 중(구독 만드는 데 몇 초)에는 누른 그대로 둔다
+  $('petBell').disabled = !!pet$.bellBusy;
+}
+function openPets(tab) {
+  pet$.tab = tab || (pet$.list.length || !nearPetShop() ? 'mine' : 'shop');
+  if (tab === 'shop') { faceTo(PET_SHOP.x, PET_SHOP.z); petShop.ch.play('wave'); }
+  $('petSay').textContent = tab === 'shop' ? `${PET_SHOP.name}: 말랑말랑한 친구들이 기다려요! 데려가면 장작을 대신 모아 줄 거예요 🐾` : '펫들은 내가 없어도 바구니가 찰 때까지 장작을 모아요 🪵';
+  $('petPanel').classList.remove('hidden');
+  net.send({ t: 'petOpen' });
+  renderPets();
+  track('pet_open', { tab: pet$.tab, pets: pet$.list.length });
+}
+function closePets() { $('petPanel').classList.add('hidden'); }
+net.on('pets', (m) => {
+  const wasHunt = pet$.hunt;
+  pet$.list = m.pets || []; pet$.on = m.on || null; pet$.bell = !!m.bell; pet$.hunt = !!m.hunt; pet$.at = petNow();
+  $('petBtn').classList.toggle('hidden', !pet$.list.length); // 🐾 버튼은 펫을 분양받은 뒤에만
+  if (pet$.list.length && !pet$.bell && !pet$.autoBellTried) { pet$.autoBellTried = true; autoPetBell(false); } // 이미 허용된 기기는 조용히 켠다
+  // 🪓 자동 장작 패기: 다시 들어오면 지난번 스위치대로 (기기에 기억)
+  if (!pet$.huntAsked && pet$.on && !pet$.hunt && store.get('petHunt', false)) { pet$.huntAsked = true; net.send({ t: 'petHunt', on: true }); }
+  pet$.huntAsked = true;
+  if (pet$.hunt !== wasHunt && pet$.at) $('petBtn').classList.toggle('hunting', pet$.hunt);
+  if (petIsOpen()) renderPets();
+});
+net.on('pet', (m) => {
+  const was = petMeshes.get(m.id)?.lv;
+  setPetFor(m.id, m.pet);
+  if (m.pet && was && m.pet.lv > was) petMeshes.get(m.id)?.celebrate();
+});
+net.on('petBought', (m) => {
+  const P = PET_BY_ID[m.k];
+  UI.toast(`🐾 ${P.name}를 분양받았어요! 이제 바구니에 장작을 모아 줘요 · 🐾 버튼(${isTouch ? '아래' : 'P'})에서 볼 수 있어요`, 4600);
+  if (me) floatText(`-${P.price} 🪙`, me.char.root.position.clone().setY(me.char.root.position.y + 2.55));
+  sound.gift(); petShop.ch.play('hop');
+  petShop.ch.say(['잘 부탁해, 말랑아! 🐾', '많이 아껴 줘요 🤍', '장작을 열심히 모아 줄 거예요 🪵'][(Math.random() * 3) | 0]);
+  setTimeout(() => petMeshes.get(state.myId)?.celebrate(), 300);
+  track('pet_adopt', { pet: m.k, price: P.price, first: !!m.first });
+  pet$.tab = 'mine';
+});
+net.on('petFail', (m) => UI.toast(m.reason === 'coins' ? `🪙 코인이 ${m.price}개 필요해요 · 💱 동동이에게 장작 ${CFG.EXCHANGE_WOOD}개를 코인 🪙1개로 바꿔요` : '이미 함께하는 펫이에요 🐾', 3200));
+net.on('petTook', (m) => {
+  pet$.busy = false;
+  const got = m.hand + m.store;
+  if (got) {
+    UI.toast(`🐾 펫들이 모은 장작 ${got}개를 받았어요!${m.store ? ` (손에 ${m.hand}개 · 창고에 ${m.store}개)` : ''}${m.left ? ` 손과 창고가 가득 차서 ${m.left}개는 바구니에 두었어요` : ''}`, 3800);
+    if (me) floatText(`+${got} 🪵`, me.char.root.position.clone().setY(me.char.root.position.y + 2.55));
+    sound.wood(); petMeshes.get(state.myId)?.celebrate();
+    track('pet_take', { n: got });
+  } else UI.toast(m.left ? `손(${CFG.MAX_WOOD}개)과 창고(${CFG.MAX_STORED}개)가 가득 찼어요 · 장작을 좀 쓰고 받아요` : '아직 모은 장작이 없어요 🪵', 3200);
+});
+net.on('petLevel', (m) => {
+  const P = PET_BY_ID[m.k];
+  UI.toast(`✨ ${P.name}가 Lv.${m.lv}이 됐어요! 장작을 ${fmtIv(petInterval(m.lv))}마다 모아요`, 3800);
+  sound.gift();
+  track('pet_level', { pet: m.k, lv: m.lv });
+});
+net.on('petBellSet', (m) => {
+  pet$.bell = m.on; pet$.bellBusy = false;
+  if (m.asked && m.on) UI.toast('🔔 펫 바구니가 가득 차면 알림을 보내 드릴게요', 3000);
+  else if (m.asked) UI.toast('알림을 켜지 못했어요. 브라우저 · 기기 설정에서 이 사이트 알림을 허용해 주세요', 3600);
+  if (petIsOpen()) renderPets();
+});
+$('petBtn').onclick = () => (petIsOpen() ? closePets() : openPets());
+$('petClose').onclick = closePets;
+for (const t of $('petPanel').querySelectorAll('.ex-tab')) t.onclick = () => { pet$.tab = t.dataset.tab; renderPets(); };
+$('petList').addEventListener('click', (e) => {
+  const pick = e.target.closest('.pc-pick'), buy = e.target.closest('.pc-buy');
+  if (pick) { const k = pick.dataset.k; net.send({ t: 'petPick', k: pet$.on === k ? null : k }); track('pet_pick', { pet: k }); }
+  if (buy) {
+    const P = PET_BY_ID[buy.dataset.k];
+    if (state.inv.coins < P.price) { UI.toast(`🪙 코인이 ${P.price}개 필요해요`); return; }
+    buy.disabled = true;
+    net.send({ t: 'petBuy', k: P.id });
+    autoPetBell(true); // 누른 순간이라 알림 허용을 물을 수 있다 (기본: 바구니가 차면 알림)
+  }
+});
+$('petTake').onclick = () => { pet$.busy = true; $('petTake').disabled = true; net.send({ t: 'petTake' }); setTimeout(() => { pet$.busy = false; }, 1500); };
+$('petHunt').onchange = () => {
+  const on = $('petHunt').checked;
+  store.set('petHunt', on);
+  net.send({ t: 'petHunt', on });
+  UI.toast(on ? `🪓 ${PET_BY_ID[pet$.on]?.name || '펫'}가 장작 마당으로 장작을 패러 갔어요! 게임 중에는 ${PET_HUNT_SPEED}배 빨리 모아요` : `🐾 ${PET_BY_ID[pet$.on]?.name || '펫'}가 다시 옆으로 돌아왔어요`, 3400);
+  track('pet_hunt', { on, pet: pet$.on });
+};
+/**
+ * 🔔 펫 바구니 알림은 기본으로 켠다 (사용자가 끈 적이 없으면). 브라우저 규칙상 알림 허용 질문은 사용자가 누른 순간에만 띄울 수 있어서
+ * 분양받기 버튼을 누를 때 한 번 묻고, 이미 허용된 기기는 들어올 때 조용히 켠다
+ */
+async function autoPetBell(gesture) {
+  if (pet$.bell || pet$.bellBusy || store.get('petBell', true) === false || !state.pushKey || !canPush()) return;
+  if (!gesture && Notification.permission !== 'granted') return;
+  const perm = gesture ? Notification.requestPermission() : 'granted';
+  pet$.bellBusy = true;
+  const sub = await pushSub(state.pushKey, perm);
+  if (!sub) { pet$.bellBusy = false; return; }
+  net.send({ t: 'petBell', sub });
+  setTimeout(() => { if (pet$.bellBusy) { pet$.bellBusy = false; if (petIsOpen()) renderPets(); } }, 15000);
+}
+$('petBell').onchange = async () => {
+  const want = $('petBell').checked;
+  store.set('petBell', want); // 끄면 다시 자동으로 켜지 않는다
+  if (!want) { net.send({ t: 'petBell', sub: null }); track('pet_bell', { on: false }); return; }
+  const perm = Notification.requestPermission(); // 누른 순간에 묻는다 (휴대폰은 사용자 동작 안에서만)
+  pet$.bellBusy = true; $('petBell').disabled = true;
+  const sub = await pushSub(state.pushKey, perm);
+  if (!sub) { pet$.bellBusy = false; $('petBell').disabled = false; $('petBell').checked = false; UI.toast('알림이 막혀 있어요. 브라우저 · 기기 설정에서 이 사이트 알림을 허용해 주세요', 3600); return; }
+  net.send({ t: 'petBell', sub });
+  setTimeout(() => { if (pet$.bellBusy) { pet$.bellBusy = false; renderPets(); } }, 15000); // 답이 없으면 다시 누를 수 있게
+  track('pet_bell', { on: true });
+};
 
 // ---------------------------------------------------------------- 장작 창고 (창고지기 보리)
 const STORE_SAY = {
@@ -1422,9 +1695,10 @@ function addRemote(p) {
   ch.root.position.set(p.x, world.heightAt(p.x, p.z), p.z);
   ch.root.rotation.y = p.ry;
   scene.add(ch.root);
-  remotes.set(p.id, { ch, tx: p.x, tz: p.z, try: p.ry, anim: p.anim, name: p.name, tag: p.tag, ride: p.ride ?? null });
+  remotes.set(p.id, { ch, tx: p.x, tz: p.z, try: p.ry, anim: p.anim, name: p.name, tag: p.tag, ride: p.ride ?? null, rideOff: p.rideOff || null });
   ch.setCarry(p.carry || 0);
   if (p.food) ch.setFood(p.food.id, p.food.left, FOODS[p.food.id]?.bites || 1);
+  setPetFor(p.id, p.pet);
 }
 function updateOnline() { UI.setOnline(remotes.size + (me ? 1 : 0)); }
 
@@ -2077,6 +2351,10 @@ function findInteraction() {
     const dock = BALLOON[state.zone], b = arena.b;
     const dd = Math.hypot(me.x - dock.x, me.z - dock.z);
     if (dd < BALLOON.range) { best = b.at === state.zone ? { type: 'balloon' } : { type: 'balloonWait' }; bestD = dd; }
+    if (state.zone === 'camp') { // 🐾 펫분양소 포포
+      const dp = Math.hypot(me.x - petShop.front.x, me.z - petShop.front.z);
+      if (dp < RANGE.npc && dp < bestD) { best = { type: 'petshop' }; bestD = dp; }
+    }
     { // 💱 환전소 (캠핑장 동동이 · 아레나 도토리)
       const E = EXCHANGE[state.zone], de = E && Math.hypot(me.x - E.x, me.z - E.z);
       if (E && de < RANGE.npc && de < bestD) { best = { type: 'exchange' }; bestD = de; }
@@ -2177,6 +2455,7 @@ function promptFor(it) {
   if (it.type === 'dance') return ['<kbd>E</kbd> 무대에서 춤추기 🕺 <small>(움직이면 멈춰요)</small>'];
   if (it.type === 'arenaNpc') return [`<kbd>E</kbd> ${it.n.p.name}에게 말 걸기 ${it.n.p.icon}`];
   if (it.type === 'festBooth') return inv.coins >= CFG.FESTIVAL_PRICE ? [`<kbd>E</kbd> ✦ 페스티벌 가루 사기 <small>(코인 🪙${CFG.FESTIVAL_PRICE}개)</small>`] : [`✦ 페스티벌 가루는 코인 🪙${CFG.FESTIVAL_PRICE}개 <small>(지금 코인 ${inv.coins}개 · 💱 도토리에게 장작을 코인으로 바꿔요)</small>`, true];
+  if (it.type === 'petshop') return [`<kbd>E</kbd> 🐾 ${PET_SHOP.name}의 마시멜로 분양소 <small>(코인으로 펫 분양 · 지금 코인 ${inv.coins}개)</small>`];
   if (it.type === 'exchange') {
     const E = EXCHANGE[state.zone], n = Math.floor(inv.wood / CFG.EXCHANGE_WOOD);
     if (n > 0) return [`<kbd>E</kbd> 💱 ${E.name}의 환전소 <small>(장작 ${CFG.EXCHANGE_WOOD}개 ⇄ 코인 1개 · 지금 장작 ${inv.wood}개 · 코인 ${inv.coins}개)</small>`];
@@ -2247,6 +2526,7 @@ function interact(it) {
   else if (it.type === 'arenaNpc') { faceTo(it.n.x, it.n.z); crowd.talk(it.n); }
   else if (it.type === 'festBooth') { faceTo(ARENA.booth.x, ARENA.booth.z); if (state.inv.coins >= CFG.FESTIVAL_PRICE) net.send({ t: 'festBuy' }); else UI.toast(`🪙 코인이 ${CFG.FESTIVAL_PRICE}개 필요해요 · 💱 도토리에게 장작을 바꿔요`); }
   else if (it.type === 'exchange') openExchange();
+  else if (it.type === 'petshop') openPets('shop');
   else if (it.type === 'food') {
     const F = FOODS[it.shop.id];
     faceTo(it.shop.buy.x, it.shop.buy.z);
@@ -2618,6 +2898,7 @@ function actionFor(it) {
   if (it.type === 'dance') return { icon: '🎵', label: '춤추기' };
   if (it.type === 'arenaNpc') return { icon: '💬', label: '말 걸기' };
   if (it.type === 'festBooth') return state.inv.coins >= CFG.FESTIVAL_PRICE ? { icon: '✦', label: '가루 사기' } : null;
+  if (it.type === 'petshop') return { icon: '🐾', label: '분양소' };
   if (it.type === 'exchange') return state.inv.wood >= CFG.EXCHANGE_WOOD || (state.inv.coins > 0 && state.inv.wood + CFG.EXCHANGE_WOOD <= CFG.MAX_WOOD) ? { icon: '🪙', label: '환전' } : null;
   if (it.type === 'food') { const F = FOODS[it.shop.id]; return !state.food && state.inv.coins >= F.price ? { icon: F.e, label: `사기 🪙${F.price}` } : null; }
   if (it.type === 'pit') {
@@ -2814,6 +3095,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && !emotePanel.classList.contains('hidden')) { setEmotePanel(false); return; }
   keys.add(e.code);
   if (e.code === 'KeyM' && !e.repeat && state.sitting) { e.preventDefault(); openMusicModal(); return; }
+  if (e.code === 'KeyP' && !e.repeat && pet$.list.length) { e.preventDefault(); petIsOpen() ? closePets() : openPets(); return; }
   if (e.code === 'KeyF' && !e.repeat && state.food) { doBite(); return; } // 🍢 음식을 들고 있으면 F = 한 입 (장작 넣기는 버튼으로)
   if (e.code === 'KeyF' && !e.repeat && feedPit()) { feedFire(); return; }
   if (e.code === 'KeyV' && !e.repeat) { if (state.sitting || state.lounge) setView(!view.fp); else UI.toast('모닥불 · 텐트 화로 · 벤치에 앉으면 1인칭 · 3인칭을 바꿀 수 있어요', 2000); return; }
@@ -2960,13 +3242,30 @@ function updateLocal(dt) {
   }
 
   const riding = state.ride != null;
-  if (riding) { // 🎈 바구니 안: 서서 둘러본다 (움직일 수 없다)
-    arena.riderPos(state.ride, rideTmp);
-    me.x = rideTmp.x; me.z = rideTmp.z; me.ry = arena.riderRy(state.ride); // 바구니 안에서 바깥 풍경을 본다
-    me.char.setAnim('idle');
-    if (moving && !state._rideHint) { state._rideHint = true; UI.toast(arena.b.at ? '🎈 출발 전엔 E(행동 버튼)로 내릴 수 있어요' : '🎈 날고 있어요! 도착하면 내려요', 2400); }
-    if (!moving) state._rideHint = false;
-  }
+  if (riding) { // 🎈 바구니 안 (v1.28: 바구니 안에서 걸어 다닐 수 있다. 가운데 버너 기둥과 가장자리 사이)
+    const off = state.rideOff || (state.rideOff = arena.slotLocal(state.ride));
+    const rot = arena.basketRy(state.ride);
+    if (moving) {
+      const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);
+      let wx = fx * -iz + rx * ix, wz = fz * -iz + rz * ix;
+      const l = Math.hypot(wx, wz) || 1; wx /= l; wz /= l;
+      const lx = wx * Math.cos(rot) - wz * Math.sin(rot), lz = wx * Math.sin(rot) + wz * Math.cos(rot); // 월드 → 바구니 기준
+      off.x += lx * 1.7 * dt; off.z += lz * 1.7 * dt;
+      const d = Math.hypot(off.x, off.z) || 1e-6, rr = Math.max(0.5, Math.min(1.5, d));
+      off.x = (off.x / d) * rr; off.z = (off.z / d) * rr;
+      off.ry = lerpAngle(off.ry, Math.atan2(lx, lz), Math.min(1, dt * 12));
+      me.char.setAnim('walk');
+    } else me.char.setAnim('idle');
+    arena.basketPos(state.ride, off.x, off.z, rideTmp);
+    me.x = rideTmp.x; me.z = rideTmp.z; me.ry = off.ry + rot;
+    // 다른 사람 화면에도 (10Hz, 바뀌었을 때만)
+    state.rideSendT = (state.rideSendT || 0) + dt;
+    const anim = moving ? 'walk' : 'idle', L = state.rideSent || {};
+    if (state.rideSendT >= 0.1 && (Math.abs((L.x ?? 99) - off.x) > 0.01 || Math.abs((L.z ?? 99) - off.z) > 0.01 || Math.abs((L.ry ?? 99) - off.ry) > 0.03 || L.anim !== anim)) {
+      state.rideSendT = 0; state.rideSent = { x: off.x, z: off.z, ry: off.ry, anim };
+      net.send({ t: 'rideMove', x: +off.x.toFixed(2), z: +off.z.toFixed(2), ry: +off.ry.toFixed(2), anim });
+    }
+  } else state.rideOff = null;
   if (state.sitting) {
     if (moving) standUp();
     else me.char.setAnim(amDJ() ? 'guitar' : 'sit');
@@ -3043,8 +3342,8 @@ function updateRemotes(dt) {
     const p = r.ch.root.position;
     const k = Math.min(1, dt * 10);
     if (r.ride != null) { // 🎈 바구니 안
-      arena.riderPos(r.ride, p);
-      r.try = arena.riderRy(r.ride);
+      if (r.rideOff) { arena.basketPos(r.ride, r.rideOff.x, r.rideOff.z, p); r.try = r.rideOff.ry + arena.basketRy(r.ride); r.ch.setAnim(r.rideOff.anim); } // 바구니 안에서 걷는 중
+      else { arena.riderPos(r.ride, p); r.try = arena.riderRy(r.ride); }
       r.ch.root.visible = true;
     } else {
       p.x += (r.tx - p.x) * k;
@@ -3055,7 +3354,7 @@ function updateRemotes(dt) {
         && (state.ride != null || inArena(p.x, p.z) === (state.zone === 'arena')); // 다른 곳(캠핑장 · 아레나)에 있는 사람은 그리지 않는다
     }
     r.ch.root.rotation.y = lerpAngle(r.ch.root.rotation.y, r.try, k);
-    r.ch.setAnim(r.anim);
+    r.ch.setAnim(r.ride != null && r.rideOff ? r.rideOff.anim : r.anim);
     r.ch.setLook(r.ly ?? null, r.lp || 0);
     r.ch.update(dt);
   }
@@ -3311,11 +3610,15 @@ function updateNpc(dt) {
     const kp = curKeeper();
     if (Math.hypot(me.x - kp.x, me.z - kp.z) > RANGE.keeper + 2.5 && storeIsOpen()) closeStore();
     if (exIsOpen()) { const E = EXCHANGE[state.zone]; if (!E || state.ride != null || Math.hypot(me.x - E.x, me.z - E.z) > RANGE.npc + 2.5) closeExchange(); }
+    { const nn = nearPetShop(); if (nn !== pet$.near) { pet$.near = nn; if (petIsOpen()) renderPets(); } } // 분양소에서 멀어지면 분양 버튼을 잠근다
+    { const dk = Math.hypot(me.x - petShop.front.x, me.z - petShop.front.z); const ch = petShop.ch; if (dk < 6 && !ch._greeted && state.zone === 'camp') { ch._greeted = true; ch.play('wave'); } if (dk > 10) ch._greeted = false; }
   }
   npc.update(dt);
   keeper.update(dt);
   if (state.zone === 'arena' || state.ride != null) arenaKeeper.update(dt);
   { const X = exchange[state.zone] || exchange.camp; X.ch.update(dt); X.booth.update(dt); } // 💱 환전원 (지금 있는 곳만)
+  if (state.zone === 'camp') { petShop.ch.update(dt); petShop.booth.update(dt, me ? me.char.root.position : null); } // 🐾 포포 · 케이지 펫들
+  updatePets(dt);
   // 🕺 무대가 닫히면 (공연 30초 전) 무대 · 계단 위에 있던 나는 옆 통로로 내려온다
   if (me && state.zone === 'arena' && state.ride == null && !state.sitting && arenaFloor(me.x, me.z, stageOpen()) == null) {
     const s = me.x < 0 ? -1 : 1;
@@ -3830,7 +4133,7 @@ function hideCamp(hide) {
 const campPits = pitList.filter((p) => !isArenaPit(p));
 
 // 디버그용
-window.__game = { scene, pits, state, effects, camera, net, cam, preview, monitors, tentRoom, THREE, renderer, composer, bloom, grade, remotes, arena, radio, music, get me() { return me; } };
+window.__game = { scene, pits, state, effects, camera, net, cam, preview, monitors, tentRoom, THREE, renderer, composer, bloom, grade, remotes, arena, radio, music, pets: petMeshes, petShop, get me() { return me; } };
 
 // ---------------------------------------------------------------- 🏕️ 입장 직전 준비 (v1.26.4)
 // 서버 메시지 받기를 모두 걸어 둔 뒤라 여기서 기다려도 놓치는 메시지가 없다

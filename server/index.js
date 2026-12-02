@@ -8,11 +8,13 @@ import { WebSocketServer } from 'ws';
 import {
   CFG, FIRES, seatsOf, STUMPS, EMOTES, LOUNGE_SEATS, NPC, KEEPER, QUESTS, LEGEND_POWDERS, SHOP_LEGENDS, legendPowder, BOUNDS, SPAWN, RANGE, LOOKS, seatPos, randomPowder,
   TENTS, tentAt, tentLocal, kstDay, EGG, ARENA, BALLOON, balloonState, basketSlot, rideOf, inArena, clampArena, FOODS, FOOD_SHOPS, EXCHANGE,
+  PETS, PET_BY_ID, PET_SHOP, petLevel, petInterval, PET_HUNT_SPEED,
 } from '../shared/config.js';
 import * as arena from './arena.js';
 import * as push from './push.js';
 import * as mod from './moderation.js';
 import * as adminPush from './adminPush.js';
+import * as petPush from './petPush.js';
 import * as guestbook from './guestbook.js';
 import * as weather from './weather.js';
 import * as daily from './daily.js';
@@ -146,7 +148,7 @@ const pitOwnerKey = new Map(); // pitId -> pid (공개되지 않음)
 const sign = (pid, data) => crypto.createHmac('sha256', SAVE_SECRET).update(`${pid}|${data}`).digest('base64url');
 
 function snapshotOf(p) {
-  return { wood: p.wood, stored: p.stored, chops: p.chops, powders: p.powders, quest: p.quest, coins: p.coins, coinDay: p.coinDay, shareDay: p.shareDay, eggDay: p.eggDay || '', resDay: p.resDay || '', resMet: p.resMet || [], food: p.food || null };
+  return { wood: p.wood, stored: p.stored, chops: p.chops, powders: p.powders, quest: p.quest, coins: p.coins, coinDay: p.coinDay, shareDay: p.shareDay, eggDay: p.eggDay || '', resDay: p.resDay || '', resMet: p.resMet || [], food: p.food || null, pets: p.pets || [], petOn: p.petOn || null };
 }
 // 차단용 공개 표식: 기기 식별값(pid)에서 만든 짧은 값. pid 자체는 드러나지 않고, 다시 접속해도 같은 값이라 차단이 이어진다
 const tagOf = (pid) => (pid ? crypto.createHmac('sha256', SAVE_SECRET).update(`tag|${pid}`).digest('base64url').slice(0, 12) : null);
@@ -163,7 +165,7 @@ function refreshCoins(p) {
 }
 function remember(p) {
   if (!p.pid) return;
-  saves.set(p.pid, { ...snapshotOf(p), powders: [...p.powders], quest: { ...p.quest }, resMet: [...(p.resMet || [])], x: p.x, z: p.z, at: Date.now() });
+  saves.set(p.pid, { ...snapshotOf(p), powders: [...p.powders], quest: { ...p.quest }, resMet: [...(p.resMet || [])], pets: (p.pets || []).map((q) => ({ ...q })), x: p.x, z: p.z, at: Date.now() });
 }
 function validSnapshot(s) {
   if (!s || typeof s !== 'object') return null;
@@ -183,7 +185,12 @@ function validSnapshot(s) {
   const resMet = Array.isArray(s.resMet) ? [...new Set(s.resMet.filter((id) => RESIDENTS.some((r) => r.id === id)))] : [];
   // 🍢 손에 든 음식 (v1.25): 새로고침해도 먹던 걸 그대로
   const food = s.food && FOODS[s.food.id] ? { id: s.food.id, left: Math.max(1, Math.min(FOODS[s.food.id].bites, s.food.left | 0)) } : null;
-  return { wood, stored, chops, powders, quest: validQuest(s.quest), coins, coinDay, shareDay, eggDay, resDay, resMet, food };
+  // 🐾 마시멜로 펫 (v1.28): 종류마다 한 마리, 바구니는 그 펫의 최대 보유량까지
+  const now = Date.now(), seen = new Set();
+  const pets = (Array.isArray(s.pets) ? s.pets : []).filter((q) => q && PET_BY_ID[q.k] && !seen.has(q.k) && seen.add(q.k)).slice(0, PETS.length)
+    .map((q) => ({ k: q.k, xp: Math.max(0, Math.min(1e6, q.xp | 0)), w: Math.max(0, Math.min(PET_BY_ID[q.k].cap, q.w | 0)), at: Number.isFinite(q.at) ? Math.min(now, Math.max(now - SAVE_TTL, q.at)) : now }));
+  const petOn = pets.some((q) => q.k === s.petOn) ? s.petOn : null;
+  return { wood, stored, chops, powders, quest: validQuest(s.quest), coins, coinDay, shareDay, eggDay, resDay, resMet, food, pets, petOn };
 }
 // 루미의 부탁 진행 상태: i 몇 번째 부탁, p 진행 수, done 마쳤는지(루미에게 받으러 가기 전), lap 몇 바퀴째, met 루미를 만난 적 있는지
 function validQuest(q) {
@@ -231,8 +238,48 @@ setInterval(() => {
   for (const [k, v] of saves) if (now - v.at > SAVE_TTL) saves.delete(k);
 }, 3600 * 1000);
 
+// ---------------------------------------------------------------- 🐾 마시멜로 펫 (v1.28)
+// 펫은 접속하지 않아도 레벨에 맞는 속도로 바구니에 장작을 모은다 (서버 시각으로 지난 시간만큼 한꺼번에 셈). 바구니가 차면 멈춘다
+const petOf = (p, k) => (p.pets || []).find((q) => q.k === k);
+function petPub(p) {
+  const q = p.petOn && petOf(p, p.petOn);
+  return q ? { k: q.k, lv: petLevel(q.xp).lv, hunt: !!p.petHunt } : null;
+}
+/** 장작 1개 모으는 시간: 🪓 자동 장작 패기 중인 펫(게임 중 · 데리고 다니는 펫)은 PET_HUNT_SPEED 배 빠르게 */
+const petIv = (p, q) => petInterval(petLevel(q.xp).lv) / (p.petHunt && q.k === p.petOn ? PET_HUNT_SPEED : 1);
+/** 지난 시간만큼 장작 모으기 (모은 장작만큼 경험치도) */
+function settlePets(p, now = Date.now()) {
+  for (const q of p.pets || []) {
+    const cap = PET_BY_ID[q.k].cap;
+    if (q.w >= cap) { q.at = now; continue; }
+    const iv = petIv(p, q), n = Math.floor((now - q.at) / iv);
+    if (n <= 0) continue;
+    const got = Math.min(n, cap - q.w);
+    q.w += got; q.xp += got;
+    q.at = q.w >= cap ? now : q.at + n * iv;
+  }
+}
+/** 펫마다 바구니가 가득 차는 시각 (알림 예약용) */
+function petDue(p) {
+  return (p.pets || []).filter((q) => q.w < PET_BY_ID[q.k].cap).map((q) => {
+    const D = PET_BY_ID[q.k];
+    return { k: q.k, at: q.at + (D.cap - q.w) * petIv(p, q), name: D.name, cap: D.cap };
+  });
+}
+/** 펫 창에 보낼 내 펫 정보 */
+function petInfo(p) {
+  return (p.pets || []).map((q) => { const L = petLevel(q.xp); return { k: q.k, xp: q.xp, w: q.w, lv: L.lv, cur: L.cur, need: L.need, iv: petIv(p, q), at: q.at }; });
+}
+function sendPets(p) {
+  if (!p.ws) return;
+  send(p.ws, { t: 'pets', pets: petInfo(p), on: p.petOn || null, hunt: !!p.petHunt, bell: p.tag ? petPush.isOn(p.tag) : false, now: Date.now() });
+  if (p.tag) petPush.schedule(p.tag, petDue(p));
+}
+/** 데리고 다니는 펫이 바뀌거나 레벨이 오르면 모두에게 */
+function petChanged(p) { broadcast({ t: 'pet', id: p.id, pet: petPub(p) }); }
+
 function publicPlayer(p) {
-  return { id: p.id, name: p.name, look: p.look, x: p.x, z: p.z, ry: p.ry, anim: p.anim, carry: p.wood, tag: p.tag, ride: p.ride ?? null, food: p.food || null };
+  return { id: p.id, name: p.name, look: p.look, x: p.x, z: p.z, ry: p.ry, anim: p.anim, carry: p.wood, tag: p.tag, ride: p.ride ?? null, rideOff: p.rideOff || null, food: p.food || null, pet: petPub(p) };
 }
 
 // ---------------------------------------------------------------- 🎈 열기구 (캠핑장 ↔ 아레나)
@@ -250,7 +297,7 @@ function unride(p, land) {
   if (p.ride == null) return;
   const rr = rideOf(p.ride);
   if (riders[rr.k]?.[rr.slot] === p.id) riders[rr.k][rr.slot] = null;
-  p.ride = null;
+  p.ride = null; p.rideOff = null;
   p.anim = 'idle';
   if (land) { // 승강장 옆 (바구니 자리 방향으로 조금 떨어져) 에 내린다
     const st = BALLOON[land], a = Math.random() * Math.PI * 2, r = 3.4 + Math.random() * 0.8;
@@ -276,7 +323,7 @@ function balloonTick(now) {
       }
     }
     // 탄 사람은 바구니와 함께 움직인다 (스냅샷 · 거리 계산용)
-    riders[k].forEach((id, i) => { const q = id && players.get(id); if (!q) return; const sl = basketSlot(i); q.x = b.x + sl.x; q.z = b.z + sl.z; });
+    riders[k].forEach((id, i) => { const q = id && players.get(id); if (!q) return; const sl = q.rideOff || basketSlot(i); q.x = b.x + sl.x; q.z = b.z + sl.z; });
   }
 }
 /** 지금 이 승강장(zone)에 내려앉아 있는 열기구 (없으면 null) */
@@ -313,6 +360,15 @@ arena.setOnChange(() => broadcast({ t: 'arena', ...arenaState() }));
 mod.setOnBan((tag, until) => {
   for (const [w, c] of ctxs) if (c.me?.tag === tag) { send(w, { t: 'banned', until: until === Infinity ? 0 : until }); setTimeout(() => w.close(), 300); }
 });
+// 🐾 펫 바구니가 가득 찼다는 알림 (알림을 켠 기기만). 접속 중이면 게임 안에서 알린다
+setInterval(() => {
+  petPush.tick(Date.now(), (tag) => {
+    const p = [...players.values()].find((q) => q.tag === tag && q.ws);
+    if (!p) return false;
+    sendPets(p); // 게임 화면이 바구니가 찬 걸 보고 알려 준다
+    return true;
+  }).catch((e) => console.error('[pet-push]', e.message));
+}, 30e3).unref?.();
 function showTick(now) {
   arena.tick();
   mod.tick(); // 🚨 접속 제한 목록 (노션에서 바꿔도 5분 안에)
@@ -359,6 +415,7 @@ function syncWoodQuest(p) {
 }
 function inv(p) {
   refreshCoins(p);
+  settlePets(p);
   syncWoodQuest(p);
   remember(p);
   // 품에 안은 장작 더미가 다른 사람에게도 보이도록
@@ -494,10 +551,12 @@ function handle(ws, ctx, m) {
       wood: saved?.wood ?? 0, stored: saved?.stored ?? 0, chops: saved?.chops ?? 0, powders: saved?.powders ?? [], quest: saved?.quest ?? validQuest(null),
       coins: saved?.coins ?? 0, coinDay: saved?.coinDay ?? '', shareDay: saved?.shareDay ?? '', eggDay: saved?.eggDay ?? '',
       resDay: saved?.resDay ?? '', resMet: saved?.resMet ?? [], food: saved?.food ?? null,
+      pets: saved?.pets ?? [], petOn: saved?.petOn ?? null,
       tag: tagOf(pid), tent: null,
       lastChop: 0, lastChat: 0, joinedAt: Date.now(),
     };
     refreshCoins(p);
+    settlePets(p); // 🐾 나가 있는 동안 펫이 모은 장작
     // 방금 전까지 있던 자리로 (새로고침)
     if (saved?.fresh && Number.isFinite(saved.x)) {
       p.x = Math.min(BOUNDS.maxX, Math.max(BOUNDS.minX, saved.x));
@@ -519,8 +578,9 @@ function handle(ws, ctx, m) {
         if (key === pid && pit.state !== 'empty') { pit.owner = p.id; broadcast({ t: 'pit', pit }); }
       }
     }
-    send(ws, { t: 'welcome', id: p.id, zone: p.zone, me: publicPlayer(p), restored: saved ? { wood: p.wood, stored: p.stored, powders: p.powders.length } : null });
+    send(ws, { t: 'welcome', id: p.id, zone: p.zone, me: publicPlayer(p), restored: saved ? { wood: p.wood, stored: p.stored, powders: p.powders.length } : null, pushKey: push.publicKey() });
     send(ws, inv(p));
+    sendPets(p);
     send(ws, quotaMsg());
     broadcast({ t: 'join', player: publicPlayer(p) }, ws);
     broadcast({ t: 'sys', text: `${p.name}님이 캠핑장에 도착했어요 🏕️` });
@@ -569,6 +629,15 @@ function handle(ws, ctx, m) {
         me.chops = 0;
         me.wood += 1;
         gained = 1;
+        // 🐾 데리고 다니는 펫도 옆에서 같이 패며 경험치 +1 (레벨이 오르면 장작을 더 빨리 모은다)
+        const pet = me.petOn && petOf(me, me.petOn);
+        if (pet) {
+          settlePets(me, now);
+          const before = petLevel(pet.xp).lv;
+          pet.xp += 1;
+          const after = petLevel(pet.xp).lv;
+          if (after > before) { petChanged(me); send(ws, { t: 'petLevel', k: pet.k, lv: after }); sendPets(me); }
+        }
       }
       // split: 이번 도끼질로 통나무가 갈라졌는지 (다른 사람 화면에서도 쪼개지는 연출)
       broadcast({ t: 'act', id: me.id, a: 'chop', stump: m.stump | 0, split: !!gained }, ws);
@@ -917,11 +986,22 @@ function handle(ws, ctx, m) {
       const slot = riders[k].indexOf(null);
       if (slot < 0) { send(ws, { t: 'toast', text: `🎈 바구니가 꽉 찼어요 (${BALLOON.cap}명). 1분 뒤 다음 열기구를 타 주세요` }); return; }
       riders[k][slot] = me.id;
-      me.ride = k * BALLOON.cap + slot;
+      me.ride = k * BALLOON.cap + slot; me.rideOff = null;
       me.anim = 'idle';
       const sl = basketSlot(slot);
       me.x = b.x + sl.x; me.z = b.z + sl.z;
       broadcast({ t: 'ride', id: me.id, slot: me.ride, x: me.x, z: me.z, zone: me.zone });
+      break;
+    }
+    case 'rideMove': { // 🎈 바구니 안에서 돌아다니기 (v1.28): 바구니 기준 자리 · 방향. 가운데 버너 기둥과 가장자리 사이에서만
+      if (me.ride == null) return;
+      let x = Number(m.x), z = Number(m.z);
+      const ry = Number(m.ry);
+      if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(ry)) return;
+      const d = Math.hypot(x, z) || 1e-6, rr = Math.max(0.5, Math.min(1.5, d));
+      x = (x / d) * rr; z = (z / d) * rr;
+      me.rideOff = { x: +x.toFixed(2), z: +z.toFixed(2), ry: +ry.toFixed(2), anim: m.anim === 'walk' ? 'walk' : 'idle' };
+      broadcast({ t: 'rideMove', id: me.id, ...me.rideOff }, ws);
       break;
     }
     case 'rideOff': { // 출발 전에 내리기
@@ -941,6 +1021,80 @@ function handle(ws, ctx, m) {
       me.powders.push(powder);
       send(ws, { t: 'festBought', powder });
       send(ws, inv(me));
+      break;
+    }
+    case 'petOpen': { // 🐾 펫 창 열기: 지금까지 모은 장작으로 새로 셈
+      settlePets(me, now);
+      sendPets(me);
+      break;
+    }
+    case 'petBuy': { // 🐾 펫분양소 포포: 코인으로 분양 (종류마다 한 마리)
+      const D = PET_BY_ID[m.k];
+      if (!D || me.zone !== 'camp' || me.ride != null || dist(me, PET_SHOP.x, PET_SHOP.z) > RANGE.npc + 2.5) return;
+      if (now - (me.lastBuy || 0) < 400) return;
+      me.lastBuy = now;
+      refreshCoins(me);
+      if (petOf(me, D.id)) { send(ws, { t: 'petFail', reason: 'owned' }); return; }
+      if (me.coins < D.price) { send(ws, { t: 'petFail', reason: 'coins', price: D.price }); return; }
+      me.coins -= D.price;
+      settlePets(me, now);
+      me.pets = [...(me.pets || []), { k: D.id, xp: 0, w: 0, at: now }];
+      const first = !me.petOn;
+      me.petOn = D.id; // 새로 분양받은 펫을 바로 데리고 다닌다
+      petChanged(me);
+      send(ws, { t: 'petBought', k: D.id, first });
+      send(ws, inv(me));
+      sendPets(me);
+      break;
+    }
+    case 'petPick': { // 데리고 다닐 펫 바꾸기 (null 이면 모두 쉬게)
+      const k = m.k == null ? null : String(m.k);
+      if (k && !petOf(me, k)) return;
+      if (now - (me.lastPetPick || 0) < 500) return;
+      me.lastPetPick = now;
+      settlePets(me, now); // 빠르기(자동 장작 패기)가 바뀌기 전까지 모은 것부터
+      me.petOn = k;
+      if (!k) me.petHunt = false;
+      petChanged(me);
+      send(ws, inv(me));
+      sendPets(me);
+      break;
+    }
+    case 'petHunt': { // 🪓 자동 장작 패기 스위치 (게임 중에만): 데리고 다니는 펫이 장작터에서 혼자 빨리 모은다
+      const on = !!m.on && !!me.petOn;
+      if (on === !!me.petHunt || now - (me.lastPetHunt || 0) < 500) { sendPets(me); return; }
+      me.lastPetHunt = now;
+      settlePets(me, now);
+      me.petHunt = on;
+      petChanged(me);
+      sendPets(me);
+      break;
+    }
+    case 'petTake': { // 펫들이 모은 장작 받기: 손(30개)까지, 넘치면 창고로, 그래도 남으면 바구니에 그대로
+      if (now - (me.lastPetTake || 0) < 600) return;
+      me.lastPetTake = now;
+      settlePets(me, now);
+      let hand = 0, store = 0, left = 0;
+      for (const q of me.pets || []) {
+        if (m.k && q.k !== m.k) continue;
+        const wasFull = q.w >= PET_BY_ID[q.k].cap;
+        const h = Math.min(q.w, CFG.MAX_WOOD - me.wood); me.wood += h; q.w -= h; hand += h;
+        const st = Math.min(q.w, CFG.MAX_STORED - me.stored); me.stored += st; q.w -= st; store += st;
+        left += q.w;
+        if (wasFull && q.w < PET_BY_ID[q.k].cap) q.at = now; // 가득 차서 멈춰 있던 펫은 지금부터 다시 모은다
+      }
+      send(ws, { t: 'petTook', hand, store, left });
+      send(ws, inv(me));
+      sendPets(me);
+      break;
+    }
+    case 'petBell': { // 바구니가 차면 알림 켜기 · 끄기
+      if (!me.tag || now - (me.lastPetBell || 0) < 1500) return;
+      me.lastPetBell = now;
+      settlePets(me, now);
+      petPush.setSub(me.tag, m.sub || null, petDue(me))
+        .then((ok) => { send(ws, { t: 'petBellSet', on: ok, asked: !!m.sub }); sendPets(me); })
+        .catch((e) => { console.error('[pet-push]', e.message); send(ws, { t: 'petBellSet', on: false, asked: !!m.sub, err: true }); });
       break;
     }
     case 'exchange': { // 💱 환전 (v1.25): 사용자가 넣은 장작 수만큼 5개 단위로 코인으로 (한도 없음, 최대 보유량까지만)
@@ -1137,6 +1291,7 @@ wss.on('connection', (ws) => {
     ctxs.delete(ws);
     const me = ctx.me;
     if (!me) return;
+    if (me.petHunt) { settlePets(me); me.petHunt = false; if (me.tag) petPush.schedule(me.tag, petDue(me)); } // 🪓 나가면 자동 장작 패기는 멈춘다
     remember(me);
     daily.leave(Date.now() - me.joinedAt);
     leaveSeat(me);

@@ -43,6 +43,7 @@
       <div class="field"><label>옷 색</label><div class="swatches" data-key="shirt"></div></div>
       <div class="field"><label>바지</label><div class="swatches" data-key="pants"></div></div>
       <div class="field"><label>모자</label><div class="choices" data-key="hat"></div></div>
+      <label id="joinPushRow" class="join-push hidden"><input type="checkbox" id="joinPush" checked /><span><b>🔔 알림 받기</b><small>신청한 무대 승인 · 시작 10분 전, 펫 바구니가 가득 찰 때만 (광고 없음 · 언제든 끌 수 있어요)</small></span></label>
       <button id="joinBtn" class="btn" disabled>준비 중…</button>
       <button class="install-btn link-btn hidden" data-icon="install">홈 화면에 앱으로 설치하기 <small>전체 화면으로 즐겨요</small></button>
       <div id="lanInfo" class="lan hidden"></div>
@@ -132,6 +133,24 @@
       <div class="bag-hint">모닥불에 앉으면 <span class="pc-only-inline">숫자키로</span><span class="touch-only-inline">가루를 눌러</span> 뿌릴 수 있어요 🔥</div>
     </div>
 
+    <!-- 🐾 마시멜로 펫 (v1.28): 내 펫 보기 · 모은 장작 받기 · 데리고 다닐 펫 고르기 (어디서나), 분양 (포포 앞에서) -->
+    <button id="petBtn" class="bag-btn pet-btn hidden" title="내 펫 (P)" aria-label="내 펫"><span class="pet-btn-ico">🐾</span><b id="petCount"></b></button>
+    <div id="petPanel" class="ex-panel pet-panel hidden" role="dialog" aria-label="마시멜로 펫">
+      <div class="ex-head">🐾 마시멜로 펫</div>
+      <div class="ex-say" id="petSay"></div>
+      <div class="ex-tabs" role="tablist">
+        <button class="ex-tab on" data-tab="mine" role="tab" type="button">🐾 내 펫</button>
+        <button class="ex-tab" data-tab="shop" role="tab" type="button">🏠 분양</button>
+      </div>
+      <div id="petList" class="pet-list"></div>
+      <div id="petFoot" class="pet-foot">
+        <label class="pet-switch"><input type="checkbox" id="petHunt"><span class="pet-switch-ui"></span><span><b>🪓 자동 장작 패기</b><small id="petHuntSub"></small></span></label>
+        <button class="btn" id="petTake">🪵 모은 장작 받기</button>
+        <label class="pet-bell hidden" id="petBellRow"><input type="checkbox" id="petBell"> 🔔 바구니가 가득 차면 알림 받기</label>
+      </div>
+      <div class="ex-btns"><button class="btn ghost" id="petClose">닫기</button></div>
+    </div>
+
     <!-- 💱 환전소 (v1.25): 말을 걸면 왼쪽에 열린다. 바꿀 장작 수를 직접 넣고 「환전하기」를 눌러야 바뀐다 (E 한 번 오입력 방지) -->
     <div id="exPanel" class="ex-panel hidden" role="dialog" aria-label="환전소">
       <div class="ex-head" id="exTitle">💱 동동이의 환전소</div>
@@ -178,6 +197,7 @@
           <li>광장의 <b>📖 방명록</b>에서 한마디를 남기고, 다른 캠퍼들의 방명록도 구경할 수 있어요</li>
           <li>오른쪽 위 <b><span class="ico-chip" data-icon="mail"></span> 버튼</b>으로 친구에게 캠핑장 링크를 보낼 수 있어요. 하루 한 번 <b>🪙 코인 5개</b>를 더 받아요</li>
           <li><b>🪙 코인</b>은 매일 밤 12시에 5개보다 적으면 5개로 채워져요. 더 모으려면 장작을 <b>💱 환전소</b>(캠핑장 광장 승강장 옆 동동이 · 아레나 도토리)에 가져가요 — <b>장작 5개 → 🪙1</b>. 장작이 급할 땐 거꾸로 <b>🪙1 → 장작 5개</b>도 돼요. 코인으로 루미의 <b>✦ 특별한 가루</b>(🪙3) · 아레나 <b>✦ 페스티벌 가루</b>(🪙5) · 푸드코트 <b>🍢 음식</b>(🪙2~4)을 사요</li>
+          <li><b>🐾 마시멜로 펫</b>: 큰길 서쪽 끝 <b>포포의 마시멜로 분양소</b>에서 코인으로 펫을 분양받아요 (말랑이 🪙15 · 딸기말랑 🪙40 · 초코말랑 🪙80 · 노릇말랑 🪙150). 펫은 내가 없어도 바구니가 찰 때까지 장작을 모으고(비쌀수록 바구니가 커요), 데리고 다니는 펫은 졸졸 따라다니며 장작을 팰 때 같이 패요. 레벨이 오를수록 장작을 빨리 모아요. 아래 <b>🐾 버튼</b>(<kbd>P</kbd>)에서 모은 장작을 받고, 바구니가 차면 알림도 받을 수 있어요</li>
           <li><b>🏕️ 글램핑 텐트</b>는 문 앞에서 <b>들어가기</b>를 누르면 들어가요 (한 동에 5명까지, 문 위 ⛺ 표시가 지금 인원). 가운데 <b>화로</b>에 장작 5개를 넣어 불을 피우면 지붕 연통에서 연기가 올라가요. 둘레 소파에 앉으면 TV장 스피커로 노래도 틀 수 있어요. 나올 때는 문 앞에서 <b>🚪 나가기</b>. 텐트 안에서 한 말은 <b>텐트 안 사람에게만</b> 보여요. 채팅에서 이름을 누르면 그 캠퍼를 차단할 수 있어요</li>
           <li>캠핑장은 <b>서울 날씨</b>를 따라 바뀌어요. 비가 오면 <b>☔ 우중캠핑장</b>(모닥불 천막 · 우비 · 빗소리, 천막 아래선 토독토독), 눈이 오면 <b>❄️ 설산캠핑장</b>(쌓인 눈 · 패딩)이 돼요</li>
           <li>걸을 때는 3인칭, <b>모닥불에 앉으면 1인칭</b>으로 바뀌어요. 앉아 있을 때 오른쪽 아래 작은 <b><span class="ico-chip" data-icon="camera"></span> / <span class="ico-chip" data-icon="eye"></span> 버튼</b>(PC는 <kbd>V</kbd>)으로 바꿀 수 있어요</li>

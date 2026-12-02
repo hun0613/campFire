@@ -61,6 +61,12 @@ export const PALETTE = {
     rim: '#5a3a22',     // 바구니 테두리 (가죽)
     flame: '#ffb35c',   // 버너 불꽃
   },
+  pet: { // 🐾 마시멜로 펫분양소 (v1.28)
+    pink: '#f7b6c8',    // 차양 분홍 줄
+    cream: '#fff6ea',   // 차양 크림 줄 · 간판 바탕
+    ink: '#8a4a5e',     // 간판 글씨 · 테두리
+    cushion: '#ffd9a8', // 진열대 방석
+  },
   booth: { // 부스 차양 줄무늬
     navy: '#2f4a7a',
     berry: '#a8427a',

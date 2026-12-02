@@ -350,6 +350,16 @@ export class Arena {
     g.updateMatrixWorld();
     return out.set(sl.x, BASKET_FLOOR, sl.z).applyMatrix4(g.matrixWorld);
   }
+  /** 🎈 바구니 안 임의 자리 (바구니 기준 lx, lz) → 월드 좌표 (바구니 안에서 돌아다니기, v1.28) */
+  basketPos(r, lx, lz, out) {
+    const g = this.balloons[rideOf(r).k].el.group;
+    g.updateMatrixWorld();
+    return out.set(lx, BASKET_FLOOR, lz).applyMatrix4(g.matrixWorld);
+  }
+  /** 바구니(열기구)가 돌아간 각도 */
+  basketRy(r) { return this.balloons[rideOf(r).k].el.group.rotation.y; }
+  /** 바구니 안 처음 선 자리 (바구니 기준) */
+  slotLocal(r) { const sl = basketSlot(rideOf(r).slot); return { x: sl.x, z: sl.z, ry: sl.ry }; }
   /** 탄 사람이 보는 방향 (바깥 풍경) */
   riderRy(r) { const { k, slot } = rideOf(r); return basketSlot(slot).ry + this.balloons[k].el.group.rotation.y; }
   /** 탄 자리의 열기구 상태 */

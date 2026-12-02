@@ -1562,3 +1562,63 @@ body.touch .eat-line { font-size: 13.5px; bottom: 30%; }
 .ex-btns #exClose { white-space: nowrap; padding-left: 18px; padding-right: 18px; }
 /* 모바일: 조이스틱(왼쪽 아래)과 겹치지 않게 위쪽에 */
 body.touch .ex-panel { top: calc(112px + env(safe-area-inset-top)); transform: none; width: min(290px, calc(100vw - 32px)); }
+
+/* ---------- 🐾 마시멜로 펫 (v1.28) ---------- */
+/* 🐾 펫 버튼: 가방 버튼과 같은 나무 단추 (bag-btn 모양을 함께 쓴다). PC는 가방 오른쪽, 모바일은 가방 바로 위 */
+.bag-btn.pet-btn { left: calc(50% + 64px); transform: none !important; font-size: 19px; gap: 5px; }
+.pet-btn b:empty { display: none; }
+.bag-btn.pet-btn.has-full { box-shadow: inset 0 1px 0 rgba(255, 246, 224, .8), 0 2px 0 var(--wood-edge), 0 0 14px rgba(247, 150, 180, .85); animation: petGlow 1.6s ease-in-out infinite; }
+@keyframes petGlow { 50% { filter: brightness(1.08); } }
+@media (max-width: 640px) { body:not(.touch) .bag-btn.pet-btn { left: auto; right: 84px; } }
+body.touch .bag-btn.pet-btn { left: calc(198px + env(safe-area-inset-left)); bottom: calc(78px + env(safe-area-inset-bottom)); width: 42px; height: 42px; padding: 0; justify-content: center; }
+/* 펫 창은 화면 한가운데 (분양소 · 🐾 버튼 모두) */
+.pet-panel, body.touch .pet-panel {
+  left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 9; animation-name: petPop;
+  width: min(340px, calc(100vw - 32px)); max-height: calc(100vh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto;
+}
+@keyframes petPop { from { transform: translate(-50%, -50%) scale(.8); opacity: 0; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
+.pet-list { display: grid; gap: 8px; margin-top: 10px; }
+.pet-card { background: #fff; border-radius: 14px; padding: 9px 10px; display: grid; gap: 6px; box-shadow: 0 0 0 2px var(--cream-2); }
+.pet-card.on { box-shadow: 0 0 0 2px #f7b6c8; background: #fff8fa; }
+.pc-top { display: flex; align-items: center; gap: 7px; }
+.pc-top b { font-size: 15.5px; white-space: nowrap; }
+.pc-top small { font-size: 12px; color: var(--brown-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pc-ico { flex: none; width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; font-size: 15px; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .08); }
+.pet-panel .pc-top .btn { margin: 0 0 0 auto; flex: none; width: auto; font-size: 12.5px; padding: 6px 10px; border-radius: 10px; box-shadow: 0 3px 0 #c95c1c; }
+.pet-panel .pc-top .btn.ghost { box-shadow: inset 0 0 0 1.5px #e7d3ae; }
+.pet-panel .pc-top .btn:disabled { box-shadow: none; }
+.pet-foot .btn { margin-top: 0; padding: 10px 0; font-size: 16px; }
+.pet-card.on .pc-pick { background: #ffe1ea; box-shadow: inset 0 0 0 1.5px #f7b6c8; }
+.pc-bar, .pc-xp { position: relative; height: 20px; border-radius: 999px; background: var(--cream-2); overflow: hidden; }
+.pc-xp { height: 14px; }
+.pc-bar i, .pc-xp i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: linear-gradient(90deg, #d9a35f, #b8793f); transition: width .4s; }
+.pc-xp i { background: linear-gradient(90deg, #ffd36b, #f7b6c8); }
+.pc-bar.full i { background: linear-gradient(90deg, #f0a0b8, #e07b98); }
+.pc-bar span, .pc-xp span { position: relative; display: block; text-align: center; font-size: 12px; line-height: 20px; color: #4a3423; }
+.pc-xp span { line-height: 14px; font-size: 10.5px; }
+.pc-sub { font-size: 12px; color: var(--brown-2); }
+.pet-empty, .pet-note { font-size: 13px; line-height: 1.6; color: var(--brown-2); padding: 4px 2px; }
+.pet-empty b { color: var(--orange-2); font-weight: normal; }
+.pet-foot { display: grid; gap: 8px; margin-top: 10px; }
+.pet-foot.hidden { display: none; }
+.pet-bell { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--brown-2); cursor: pointer; }
+.pet-bell.hidden { display: none; }
+.pet-panel .ex-btns { grid-template-columns: 1fr; }
+.pet-panel .ex-btns .btn { margin-top: 0; padding: 9px 0; font-size: 15px; }
+/* 🪓 자동 장작 패기 스위치 */
+.pet-switch { display: flex; align-items: center; gap: 10px; background: #fff; border-radius: 14px; padding: 9px 10px; cursor: pointer; box-shadow: 0 0 0 2px var(--cream-2); }
+.pet-switch input { position: absolute; opacity: 0; pointer-events: none; }
+.pet-switch-ui { flex: none; width: 42px; height: 24px; border-radius: 999px; background: #e4d6bd; position: relative; transition: background .2s; }
+.pet-switch-ui::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: transform .2s; }
+.pet-switch input:checked + .pet-switch-ui { background: var(--orange-2); }
+.pet-switch input:checked + .pet-switch-ui::after { transform: translateX(18px); }
+.pet-switch input:disabled + .pet-switch-ui { opacity: .5; }
+.pet-switch b { display: block; font-size: 14.5px; font-weight: normal; }
+.pet-switch small { display: block; font-size: 11.5px; color: var(--brown-2); line-height: 1.4; }
+.pet-btn.hunting::after { content: '🪓'; position: absolute; left: -6px; top: -8px; font-size: 14px; }
+.pet-btn { position: fixed; }
+/* 🔔 입장 화면 알림 동의 */
+.join-push { display: flex; align-items: flex-start; gap: 8px; margin: 14px 2px 0; text-align: left; cursor: pointer; color: var(--brown); }
+.join-push input { margin-top: 3px; width: 17px; height: 17px; accent-color: var(--orange-2); flex: none; }
+.join-push b { display: block; font-size: 14.5px; font-weight: normal; }
+.join-push small { display: block; font-size: 12px; color: var(--brown-2); line-height: 1.45; }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { CFG, TENTS, STUMPS, NPC, KEEPER, WOODYARD, BOUNDS, FENCE, GATES, TRAIL, SPOTS, ZONES, zonePath, LAKE, POND, STREAM, HILL, trailCurve, GUESTBOOK, BOARD, BALLOON } from '../shared/config.js';
+import { CFG, TENTS, STUMPS, NPC, KEEPER, WOODYARD, BOUNDS, FENCE, GATES, TRAIL, SPOTS, ZONES, zonePath, LAKE, POND, STREAM, HILL, trailCurve, GUESTBOOK, BOARD, BALLOON, PET_SHOP } from '../shared/config.js';
 
 // 숲길 · 개울 곡선 (지도 · 레이더에서 그린다)
 const TRAIL_PTS = trailCurve(TRAIL.loop, true, 3);
@@ -154,7 +154,7 @@ export class Guide {
     }
     // 장소 아이콘
     g.font = '11px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    for (const [x, z, ic] of [[WOODYARD.x, WOODYARD.z, '🪓'], [NPC.x + NPC.front.x, NPC.z + NPC.front.z, '✨'], [KEEPER.x, KEEPER.z, '📦'], [GUESTBOOK.x, GUESTBOOK.z, '📖'], ...SPOTS.map((sp) => [sp.x, sp.z, sp.icon])]) {
+    for (const [x, z, ic] of [[WOODYARD.x, WOODYARD.z, '🪓'], [NPC.x + NPC.front.x, NPC.z + NPC.front.z, '✨'], [KEEPER.x, KEEPER.z, '📦'], [GUESTBOOK.x, GUESTBOOK.z, '📖'], [PET_SHOP.x, PET_SHOP.z - 1.6, '🐾'], ...SPOTS.map((sp) => [sp.x, sp.z, sp.icon])]) {
       const [px, py] = P(x, z); g.fillText(ic, px, py);
     }
     // 다른 사람
@@ -261,7 +261,8 @@ export class Guide {
     place(KEEPER.x, KEEPER.z, '📦', '', target?.kind === 'keeper', '#8fc46a'); // 장작 아이콘과 가까워 글자는 생략
     place(GUESTBOOK.x, GUESTBOOK.z, '📖', '방명록', false, '#ffc46b');
     place(BOARD.x, BOARD.z, '📌', '', false, '#ffc46b'); // 방명록과 가까워 글자는 생략
-    place(BALLOON.camp.x, BALLOON.camp.z, '🎈', '아레나', false, '#ff9ad8'); // 🎤 불멍 아레나행 열기구 승강장
+    place(BALLOON.camp.x, BALLOON.camp.z, '🎈', '아레나', false, '#ff9ad8');
+    place(PET_SHOP.x, PET_SHOP.z - 1.6, '🐾', '펫분양소', false, '#f7b6c8'); // 🐾 마시멜로 펫분양소 (v1.28) // 🎤 불멍 아레나행 열기구 승강장
     for (const sp of SPOTS) place(sp.x, sp.z, sp.icon, sp.name, target?.kind === 'spot' && target.id === sp.id, '#9fd0ff');
     if (target?.kind === 'pit') {
       g.strokeStyle = '#ffc46b'; g.lineWidth = 2;

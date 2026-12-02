@@ -453,3 +453,36 @@ export const EMOTES = [
   { id: 'sleepy', e: '😴', label: '졸려요' },
   { id: 'dance', e: '🕺', label: '춤추기' }, // v1.24: 움직이거나 다른 감정을 누를 때까지 계속 춘다 (무대 위에서 놀기)
 ];
+
+// ---------------------------------------------------------------- 🐾 마시멜로 펫 (v1.28)
+// 펫분양소(포포)에서 코인으로 분양받는다. 분양받은 펫은 모두 각자 바구니에 장작을 모으고(접속하지 않아도), 한 마리를 골라 데리고 다닌다.
+// 비싼 펫일수록 바구니가 크다. 경험치: 펫이 모은 장작 1개 = 1, 데리고 다니는 펫은 내가 팬 장작 1개마다 1. 레벨이 오를수록 장작을 빨리 모은다
+export const PETS = [
+  { id: 'plain', name: '말랑이', flavor: '갓 꺼낸 마시멜로', price: 15, cap: 30, body: '#fbf6ec', top: '#fbf6ec', icon: '🤍' },
+  { id: 'berry', name: '딸기말랑', flavor: '딸기 마시멜로', price: 40, cap: 60, body: '#ffd3dc', top: '#ffd3dc', icon: '🩷' },
+  { id: 'choco', name: '초코말랑', flavor: '초코 마시멜로', price: 80, cap: 100, body: '#b98258', top: '#7a4a2c', icon: '🤎' },
+  { id: 'toast', name: '노릇말랑', flavor: '모닥불에 구운 마시멜로', price: 150, cap: 200, body: '#f6e2bd', top: '#c9772f', icon: '🔥' },
+];
+export const PET_BY_ID = Object.fromEntries(PETS.map((p) => [p.id, p]));
+export const PET_MAX_LV = 10;
+export const PET_BASE_MS = 240_000;   // Lv1: 장작 1개에 4분
+export const PET_SPEEDUP = 0.9;       // 레벨마다 10%씩 빨라진다 (Lv10 약 1분 33초)
+/** 다음 레벨까지 필요한 경험치 (Lv n → n+1: 30n) */
+export const petNeed = (lv) => 30 * lv;
+/** 경험치 → 레벨 · 이번 레벨에서 쌓인 경험치 · 다음 레벨까지 필요한 경험치 */
+export function petLevel(xp) {
+  let lv = 1, left = Math.max(0, xp | 0);
+  while (lv < PET_MAX_LV && left >= petNeed(lv)) { left -= petNeed(lv); lv += 1; }
+  return { lv, cur: left, need: lv >= PET_MAX_LV ? 0 : petNeed(lv) };
+}
+/** 레벨 → 장작 1개 모으는 데 걸리는 시간 (ms) */
+export const petInterval = (lv) => Math.round(PET_BASE_MS * PET_SPEEDUP ** (Math.max(1, lv) - 1));
+// 펫분양소: 큰길 서쪽 끝 남쪽 잔디 (동쪽 끝 루미 공방의 맞은편 끝). 매대가 큰길(-z)을 보고, 포포는 매대 뒤(+z)에 선다. 매대 동쪽 옆엔 펫들이 뛰노는 케이지
+export const PET_SHOP = { x: -49.4, z: 8.6, ry: Math.PI, name: '포포' }; // v1.28: 매대 동쪽(+x)에 울타리 케이지
+// 🪓 자동 장작 패기 (게임 중 스위치): 데리고 다니는 펫이 장작 마당 옆 작은 받침에서 혼자 팬다. 그동안은 이만큼 빨리 모은다
+export const PET_HUNT_SPEED = 3;
+// 장작 마당 둘레의 펫 장작터 (사람이 쓰는 그루터기 셋 · 창고 · 큰길을 피해서). face: 펫이 받침을 바라보는 방향
+export const PET_HUNT_SPOTS = [180, 105, 75, -30, -60, -135].map((deg) => {
+  const a = (deg * Math.PI) / 180, x = WOODYARD.x + Math.cos(a) * 5.8, z = WOODYARD.z - Math.sin(a) * 5.8;
+  return { x: +x.toFixed(2), z: +z.toFixed(2), face: Math.atan2(WOODYARD.x - x, WOODYARD.z - z) + Math.PI };
+});
