@@ -9,10 +9,11 @@ import { Particles } from './particles.js';
 import { Effects } from './effects.js';
 import { Net } from './net.js';
 import { UI, groupPowders, powderIco } from './ui.js';
+import { powderLabel } from './powderIcons.js';
 import { createResidents } from './residents.js';
 import { MOODS, ALWAYS, STAMP_GOALS, RESIDENT_RANGE } from '../shared/residents.js';
 import { Sound } from './audio.js';
-import { icon, fillIcons, EMOJI_ICON } from './icons.js';
+import { icon, fillIcons, carve, watchButtons, EMOJI_ICON } from './icons.js';
 import { Precip } from './precip.js';
 import { themeOf } from '../shared/themes.js';
 import { Guide, pickTarget } from './guide.js';
@@ -42,10 +43,15 @@ import { FLAG_SPOTS } from './arenaDecor.js';
 import { ARENA_LAMPS } from './arenaLamps.js';
 import { Pet } from './pets.js';
 import { create as createPetShop } from './elements/molecules/pet-shop.js';
+import { bakeStatic } from './bake.js';
+import { createSprites } from './sprites.js';
+import { create as createGearShop } from './elements/molecules/gear-shop.js';
+import { buildYard } from './yard.js';
 import {
   CFG, PITS, STUMPS, NPC, KEEPER, BOUNDS, RANGE, LOOKS, GUESTBOOK, BOARD, QUESTS, LEGEND_POWDERS, TENTS, FIRES, tentAt, tentLocal, EGG, kstDay, EMOTES, FENCE, GATES, SPOTS, LOUNGE_SEATS, SUNSET, ZONES, zonePath,
   ARENA, ARENA_PITS, BALLOON, TT_SIGN, inArena, STAGE_WALK, arenaFloor, clampArena, FOODS, FOOD_SHOPS, EXCHANGE,
-  PETS, PET_BY_ID, PET_SHOP, petInterval, PET_HUNT_SPOTS, PET_HUNT_SPEED,
+  PETS, PET_BY_ID, PET_SHOP, petInterval, PET_HUNT_SPOTS, PET_HUNT_SPEED, WAND, WAND_HAND_Y, GEAR, GEAR_BY_ID, GEAR_SHOPS, gearFront,
+  inYard, inMeadow,
 } from '../shared/config.js';
 
 const $ = (id) => document.getElementById(id);
@@ -251,7 +257,7 @@ addEventListener('resize', resize);
 resize();
 
 // ---------------------------------------------------------------- 월드
-await loadStep(14, '숲길에 풀과 꽃을 심는 중…');
+await loadStep(14, '호숫가에 풀과 꽃을 심는 중…');
 const world = buildWorld(scene, { lowSpec });
 await loadStep(45, '모닥불 자리를 만드는 중…');
 const pits = new Map(FIRES.map((d) => [d.id, new FirePit(d, scene, shared)])); // 바깥 화로 + 텐트 화로
@@ -266,7 +272,7 @@ arenaKeeper.root.position.set(ARENA.keeper.x, 0, ARENA.keeper.z);
 arenaKeeper.root.rotation.y = ARENA.keeper.ry;
 arenaKeeper.root.userData.ds = 'npc-kong';
 arena.root.add(arenaKeeper.root);
-// 💱 환전소 (v1.25): 캠핑장 동동이 (광장 승강장 옆) · 아레나 도토리 (승강장 앞). 장작 5개 → 🪙1
+// 💱 환전소 (v1.25): 캠핑장 동동이 (부스 마당) · 아레나 도토리 (승강장 앞). 장작 5개 → 🪙1
 const exchange = {};
 for (const [zone, E, look] of [
   ['camp', EXCHANGE.camp, { skin: '#f6c9a0', hair: '#e8e0cc', shirt: '#8a5a2b', pants: '#3d4a6b', hat: 'beanie' }],     // 동동이: 흰머리 · 갈색 조끼 (동전 할아버지)
@@ -284,9 +290,10 @@ for (const [zone, E, look] of [
   ch.markEl.textContent = '💱';
   exchange[zone] = { E, booth, ch, zone };
 }
-// 🐾 마시멜로 펫분양소 (v1.28): 큰길 서쪽 끝 남쪽. 포포가 매대 뒤에 서서 큰길 쪽 손님을 본다
+// 🐾 마시멜로 펫분양소 (v1.28): 부스 마당 서쪽 줄. 포포가 매대 뒤에 서서 손님을 본다
 const petShop = (() => {
   const E = PET_SHOP, booth = createPetShop();
+  bakeStatic(booth.group, booth.moving);
   booth.group.position.set(E.x, 0, E.z); booth.group.rotation.y = E.ry;
   scene.add(booth.group);
   const c = Math.cos(E.ry), sn = Math.sin(E.ry);
@@ -300,6 +307,25 @@ const petShop = (() => {
   // 손님이 서는 곳 (매대 앞 큰길 쪽)
   return { E, booth, ch, front: { x: E.x + sn * 1.6, z: E.z + c * 1.6 } };
 })();
+// 🎪 부스 마당 (v1.29): 동쪽 문 밖. 환전소 · 펫 분양소 ↔ 장비 공방 + 남쪽 도깨비 들판
+const yard = buildYard(scene);
+// ⚔️ 장비 공방 (v1.29): 부스 마당 탕탕이 · 아레나 승강장 오른쪽 뒤 뚝딱이. 주인이 매대 뒤에 서서 손님 쪽을 본다
+const gearShops = {};
+for (const [zone, look] of [['camp', { skin: '#f6c9a0', hair: '#2b2220', shirt: '#d65f4a', pants: '#3d4a6b', hat: 'cap' }], ['arena', { skin: '#ffe0c7', hair: '#8a4f2a', shirt: '#3f8fd1', pants: '#5a4330', hat: 'beanie' }]]) {
+  const E = GEAR_SHOPS[zone], booth = createGearShop(), parent = zone === 'arena' ? arena.root : scene;
+  booth.group.position.set(E.x, 0, E.z); booth.group.rotation.y = E.ry;
+  parent.add(booth.group);
+  const c = Math.cos(E.ry), sn = Math.sin(E.ry);
+  booth.worldColliders = booth.colliders.map((o) => ({ x: E.x + o.x * c + o.z * sn, z: E.z - o.x * sn + o.z * c, r: o.r }));
+  const ch = new Character(look, { name: `⚔️ ${E.name} · 장비 공방`, kind: 'npc' });
+  ch.root.position.set(E.x - sn * 0.8, 0, E.z - c * 0.8); ch.root.rotation.y = E.ry;
+  ch.root.userData.ds = `npc-gearshop-${zone}`;
+  parent.add(ch.root);
+  ch.markEl.textContent = '⚔️';
+  gearShops[zone] = { E, booth, ch, front: gearFront(E) };
+}
+/** 지금 구역의 장비 공방 (없으면 null) */
+const gearShopHere = () => gearShops[state.zone] || null;
 /** 🍢 푸드코트 손님 (v1.24): 가게마다 1~3명 줄 서고, 긴 테이블 옆에 몇 명씩 서서 먹는다 (자리는 늘 같게) */
 function foodGuests(food) {
   const out = [];
@@ -344,7 +370,7 @@ const woodcut = new Woodcut(scene, STUMPS);
 for (const s of world.stumpMeshes) s.log.visible = false; // 그루터기 위 통나무는 woodcut 이 그린다
 const gbStand = new GuestbookStand(scene, GUESTBOOK);
 const board = new NoticeBoard(scene, BOARD);
-const lightSpots = [...world.lightSpots, gbStand.lightSpot, board.lightSpot, ...arena.lightSpots, arena.campLight];
+const lightSpots = [...world.lightSpots, gbStand.lightSpot, board.lightSpot, ...arena.lightSpots, arena.campLight, ...yard.lightSpots];
 const lampPool = new LightPool(scene, PRESET[gfx.level].lamps); // 처음 화질만큼 만든다. 줄일 땐 밝기만 0 (조명 수가 바뀌면 셰이더를 전부 다시 만든다)
 const colliders = [
   ...world.colliders.filter((c) => !c.tent), // 텐트 벽은 collideTents 에서 (들어가기 · 나가기 버튼으로만 드나든다)
@@ -355,6 +381,8 @@ const colliders = [
   ...arena.colliders,
   ...exchange.camp.booth.worldColliders, ...exchange.arena.booth.worldColliders,
   ...petShop.booth.worldColliders,
+  ...gearShops.camp.booth.worldColliders, ...gearShops.arena.booth.worldColliders,
+  ...yard.colliders,
   ...crowd.colliders,
   ...fans.colliders,
   ...[...monitors.values()].map((m) => ({ x: m.pos.x, z: m.pos.z, r: 0.55 })),
@@ -433,6 +461,7 @@ function applyTheme(id, { announce = true } = {}) {
   sound.setAmbience(th.ambience);
   for (const ch of [npc, keeper, arenaKeeper, ...crowd.list.map((n) => n.ch), me?.char, ...[...remotes.values()].map((r) => r.ch)]) ch?.setOutfit(th.outfit);
   residents.setOutfit(th.outfit);
+  sprites.setTheme(th.id); // 🔥 불씨 · 💧 물방울 · ❄️ 눈송이 · 🎅 산타
   // 🎤 아레나도 같은 테마로 (땅 · 나무 위 눈 · 전구 · 크리스마스 트리 · 관객 우산/모자 · 밴드 옷 · 하늘길)
   arena.setTheme(th, world.xmasTree); fans.setTheme(th); band.setTheme(th);
   radio.setPlaylist(th.id === 'christmas' ? 'christmas' : 'base'); // 📻 아레나 대기 음악도 테마에 맞게 (v1.26)
@@ -455,11 +484,14 @@ scene.add(keeper.root);
 
 // 🏡 캠핑장 주민 (v1.22.0): 숲길 8명 · 캠핑장 4명 · 날씨 · 밤 주민 · 찻집 할머니
 const residents = createResidents(scene);
+// 🪄 도깨비 (v1.29 · v1.31 어디에나): 체력을 다 깎으면 마법 지팡이를 떨어뜨린다
+const sprites = createSprites(scene);
 
 // ---------------------------------------------------------------- 상태
 const state = {
   myId: null,
-  inv: { wood: 0, stored: 0, chops: 0, powders: [], quest: null, coins: 0, coinDay: '', shareDay: '' },
+  inv: { wood: 0, stored: 0, chops: 0, powders: [], quest: null, coins: 0, coinDay: '', shareDay: '', wands: 0, gear: [], gearOn: 'hand' },
+  wandPowder: null, // 🪄 지팡이에 담을 가루 (가루 id, 없으면 기본 불꽃)
   sitting: null,
   lounge: null, // 앉은 벤치 {i, seat, at}
   tent: null,   // 지금 들어가 있는 글램핑 텐트 (TENTS 항목)
@@ -508,6 +540,7 @@ $('helpBtn').onclick = () => $('help').classList.remove('hidden');
 
 // ---------------------------------------------------------------- 모바일: 오른쪽 메뉴(독) 접기 · 펼치기
 // 처음에는 ☰ 버튼 하나만 (접속자 수 배지). 누르면 펼쳐지고, 메뉴를 하나 고르거나 화면을 만지면 다시 접힌다
+if (isTouch) document.querySelector('#status .wood-row').append(document.querySelector('#topright .online-dot'), $('online')); // 접속자 수는 장작 줄 끝에 (자리 아끼기)
 function setDock(open) {
   document.body.classList.toggle('dock-open', open);
   $('dockToggle').innerHTML = icon(open ? 'close' : 'menu');
@@ -566,7 +599,8 @@ async function shareInvite() {
   return ok;
 }
 initAnalytics();
-fillIcons(); // 버튼 아이콘 (나무에 새긴 선 아이콘)
+fillIcons(); // 버튼 아이콘 (나무에 새긴 아이콘)
+watchButtons(); // 버튼에 이모지가 들어오면 새긴 아이콘으로
 $('seatViewBtn').innerHTML = icon('eye'); $('seatViewBtn').title = `1인칭으로 보기${isTouch ? '' : ' (V)'}`; // 처음엔 3인칭 (setView는 카메라 준비 뒤에 쓴다)
 initFullscreen();
 // 🗺️ 지도 여닫기 (v1.21.1): 휴대폰 · 좁은 창은 기본 닫힘(map-open 으로 열기), 넓은 PC 는 기본 열림(map-closed 로 접기, 기억함)
@@ -790,7 +824,7 @@ net.on('ride', (m) => {
       state.ride = m.slot; state.rideOff = null; state.rideSent = null;
       setView(false, { silent: true });
       cam.pitch = Math.max(cam.pitch, 0.35); cam.dist = Math.max(cam.dist, 15); // 커진 열기구가 다 보이게
-      UI.toast(`🎈 열기구에 탔어요! ${arena.b.at ? `${Math.ceil(arena.b.next)}초 뒤 출발해요 · ` : ''}바구니 안에서 걸어 다닐 수 있어요 · 출발 전엔 E로 내릴 수 있어요${petMeshes.get(state.myId) && !petMeshes.get(state.myId).hunt ? ' · 🐾 펫은 머리 위에 폴짝!' : ''}`, 3800);
+      UI.toast(`🎈 열기구에 탔어요! ${arena.b.at ? `${Math.ceil(arena.b.next)}초 뒤 출발해요 · ` : ''}바구니 안에서 걸어 다닐 수 있어요 · 출발 전엔 ${isTouch ? '버튼을 눌러' : 'Space로'} 내릴 수 있어요${petMeshes.get(state.myId) && !petMeshes.get(state.myId).hunt ? ' · 🐾 펫은 머리 위에 폴짝!' : ''}`, 3800);
       track('balloon_board', { from: state.zone });
     } else {
       state.ride = null;
@@ -811,7 +845,8 @@ net.on('arrive', (m) => {
     const nx = arena.show ? null : arena.next(serverNow());
     if (arena.show) setTimeout(() => UI.tip(`🎵 지금 무대: 「${arena.show.title}」 · ${arena.show.byName}`, 4200), 1800);
     else if (nx) setTimeout(() => UI.tip(`📅 다음 무대 ${kstWhen(nx.at)} 「${nx.title}」`, 4200), 1800);
-  } else UI.toast('🏕️ 캠핑장으로 돌아왔어요', 3000);
+  }
+  else UI.toast('🏕️ 캠핑장으로 돌아왔어요', 3000);
   track('balloon_arrive', { zone: m.zone });
 });
 net.on('festBought', (m) => {
@@ -900,11 +935,12 @@ net.on('inv', (m) => {
   state.inv = {
     wood: m.wood, stored: m.stored || 0, chops: m.chops, powders: m.powders, quest: m.quest || null,
     coins: m.coins ?? 0, coinDay: m.coinDay || '', shareDay: m.shareDay || '', eggDay: m.eggDay || '',
-    resDay: m.resDay || '', resMet: m.resMet || [],
+    resDay: m.resDay || '', resMet: m.resMet || [], wands: m.wands | 0, gear: m.gear || [], gearOn: m.gearOn || 'hand',
   };
   world.egg.visible = state.inv.eggDay !== kstDay(); // 오늘 이미 주웠으면 내 화면에서는 숨긴다
   if (storeIsOpen()) renderStore(prev);
   if (shopIsOpen()) renderShop();
+  if (gearIsOpen()) renderGear();
   if (exIsOpen()) renderExchange(prev);
   setCoins(state.inv.coins, prev.coins);
   if (m.gained && me && state.lastStumpIdx != null) splitLog(state.lastStumpIdx, me.char);
@@ -1105,7 +1141,7 @@ function renderPets() {
   for (const t of $('petPanel').querySelectorAll('.ex-tab')) t.classList.toggle('on', t.dataset.tab === pet$.tab);
   let html = '';
   if (pet$.tab === 'mine') {
-    if (!pet$.list.length) html = `<div class="pet-empty">아직 함께하는 펫이 없어요.<br>큰길 서쪽 끝 <b>🐾 ${PET_SHOP.name}의 마시멜로 분양소</b>에서 코인으로 분양받으면, 장작을 대신 모아 줘요 🪵</div>`;
+    if (!pet$.list.length) html = `<div class="pet-empty">아직 함께하는 펫이 없어요.<br>동쪽 문 밖 부스 마당 <b>🐾 ${PET_SHOP.name}의 마시멜로 분양소</b>에서 코인으로 분양받으면, 장작을 대신 모아 줘요 🪵</div>`;
     for (const P of PETS) {
       const q = pet$.list.find((x) => x.k === P.id);
       if (!q) continue;
@@ -1129,7 +1165,7 @@ function renderPets() {
         <div class="pc-top"><span class="pc-ico" style="background:${P.body}">${P.icon}</span><b>${P.name}</b><small>${P.flavor}</small>${btn}</div>
         <div class="pc-sub">바구니에 <b>장작 ${P.cap}개</b>까지 모아요</div>
       </div>`;
-    }).join('') + `<div class="pet-note">${near ? `지금 코인 🪙${inv.coins}개 · 종류마다 한 마리씩` : `분양은 큰길 서쪽 끝 🐾 ${PET_SHOP.name}에게 가서 받아요`}<br>처음엔 장작 1개 / ${fmtIv(petInterval(1))}. 레벨이 오를수록 빨라져요 (Lv.10 ${fmtIv(petInterval(10))})<br>경험치: 펫이 모은 장작 · 데리고 다닐 때 내가 팬 장작 1개 = 1</div>`;
+    }).join('') + `<div class="pet-note">${near ? `지금 코인 🪙${inv.coins}개 · 종류마다 한 마리씩` : `분양은 동쪽 문 밖 부스 마당 🐾 ${PET_SHOP.name}에게 가서 받아요`}<br>처음엔 장작 1개 / ${fmtIv(petInterval(1))}. 레벨이 오를수록 빨라져요 (Lv.10 ${fmtIv(petInterval(10))})<br>경험치: 펫이 모은 장작 · 데리고 다닐 때 내가 팬 장작 1개 = 1</div>`;
   }
   if (html !== pet$.html) { pet$.html = html; $('petList').innerHTML = html; } // 바뀐 게 있을 때만 (누르는 중인 버튼이 사라지지 않게)
   const total = pet$.list.reduce((s, q) => s + petWood(q, now), 0);
@@ -1380,7 +1416,7 @@ net.on('npc', (m) => {
     pages.push(`자, 마법 가루 ${m.basic.length}개 채워 줬어.\n${chips(m.basic)}`);
     if (!m.finished) npc.play('wave');
   }
-  if (m.first) pages.push(`그리고 <b>🪙 코인</b>이 있으면 공방에서 <b>✦ 특별한 가루</b>도 살 수 있어.\n코인은 매일 밤 12시에 ${CFG.DAILY_COINS}개까지 채워지고,\n장작을 광장 승강장 옆 <b>💱 동동이</b>에게 가져가면 장작 ${CFG.EXCHANGE_WOOD}개를 코인 🪙1개로 바꿔 줘!`);
+  if (m.first) pages.push(`그리고 <b>🪙 코인</b>이 있으면 공방에서 <b>✦ 특별한 가루</b>도 살 수 있어.\n코인은 매일 밤 12시에 ${CFG.DAILY_COINS}개까지 채워지고,\n장작을 동쪽 문 밖 부스 마당 <b>💱 동동이</b>에게 가져가면 장작 ${CFG.EXCHANGE_WOOD}개를 코인 🪙1개로 바꿔 줘!`);
   if (!m.rewardBlocked) {
     const lap = q.lap ? ` <small>(${q.lap + 1}바퀴째)</small>` : '';
     if (m.first || m.finished) {
@@ -1428,7 +1464,7 @@ function renderShop() {
     $('shopQuest').classList.remove('hidden');
   } else $('shopQuest').classList.add('hidden');
   const legend = inv.powders.filter((p) => p.legend).length;
-  $('shopBag').innerHTML = `<div class="shop-bag-head">${icon('bag')} 내 가방 <small>가루 ${inv.powders.length}개${legend ? ` · ✦ ${legend}개` : ''}</small></div>`
+  $('shopBag').innerHTML = `<div class="shop-bag-head">${icon('backpack')} 내 가방 <small>가루 ${inv.powders.length}개${legend ? ` · ✦ ${legend}개` : ''}</small></div>`
     + (inv.powders.length ? UI.powderGrid(inv.powders, 'sm') : '<div class="bag-empty">가방이 비었어요</div>')
     + `<div class="shop-bag-note">기본 가루는 ${CFG.BASE_POWDERS}개까지 공짜로 채워 줘요</div>`;
   $('shopShare').classList.toggle('hidden', !shareBonusLeft());
@@ -1451,7 +1487,7 @@ net.on('bought', (m) => {
 });
 net.on('buyFail', (m) => {
   $('shopSay').textContent = m.reason === 'coins'
-    ? `코인이 모자라… 장작을 광장 승강장 옆 💱 동동이에게 가져가 봐 (장작 ${CFG.EXCHANGE_WOOD}개 → 코인 🪙1개).${shareBonusLeft() ? ` 💌 친구에게 알려 주면 오늘 ${CFG.SHARE_BONUS}개를 더 줄게!` : ''}`
+    ? `코인이 모자라… 장작을 동쪽 문 밖 부스 마당 💱 동동이에게 가져가 봐 (장작 ${CFG.EXCHANGE_WOOD}개 → 코인 🪙1개).${shareBonusLeft() ? ` 💌 친구에게 알려 주면 오늘 ${CFG.SHARE_BONUS}개를 더 줄게!` : ''}`
     : '가방이 가루로 꽉 찼어! 모닥불에 좀 뿌리고 오렴 🔥';
   if (shopIsOpen()) renderShop();
 });
@@ -1468,10 +1504,10 @@ net.on('coinReset', (m) => { UI.toast(`🌙 밤 12시가 지났어요! 오늘 �
 // 코인 안내 (v1.15 새 소식, 한 번만)
 function closeCoinIntro() {
   $('coinIntro').classList.add('hidden');
-  // 💌 버튼 위치를 알려 준다 (모바일은 ☰ 메뉴 밖에 꺼내 둔 💌)
+  // 💌 버튼 위치를 알려 준다 (모바일은 ☰ 메뉴 안에 있어서 ☰ 도 함께 반짝인다)
   $('shareBtn').classList.add('pulse');
   setTimeout(() => $('shareBtn').classList.remove('pulse'), 12000);
-  UI.toast('오른쪽 위 편지 모양 버튼으로 언제든 친구를 초대할 수 있어요', 4500);
+  UI.toast(isTouch ? '오른쪽 위 메뉴의 편지 모양 버튼으로 언제든 친구를 초대할 수 있어요' : '오른쪽 위 편지 모양 버튼으로 언제든 친구를 초대할 수 있어요', 4500);
 }
 $('ciClose').onclick = closeCoinIntro;
 $('ciShare').onclick = async () => { await shareInvite(); closeCoinIntro(); };
@@ -2148,7 +2184,7 @@ const lpTag = new CSS2DObject(lpTagEl);
 lpTag.visible = false;
 scene.add(lpTag);
 
-// ---------------------------------------------------------------- 🌲 숲길: 출입구 · 쉼터 팻말, 처음 도착하면 알림
+// ---------------------------------------------------------------- 🌊 호수 산책로: 출입구 · 쉼터 팻말, 처음 도착하면 알림
 const tag3d = (html, x, y, z) => {
   const wrap = document.createElement('div');
   const el = document.createElement('div');
@@ -2163,7 +2199,7 @@ const tag3d = (html, x, y, z) => {
 // 장소 팻말은 가까이 있을 때만 (멀리 있는 곳은 미니맵이 알려 준다). 쉼터 · 들판은 안에 들어오면 숨긴다 (도착 알림이 뜬다)
 const PLACE_NEAR = { spot: 25, gate: 15 };
 const placeTags = [
-  ...GATES.map((g) => ({ el: tag3d('<span class="gb-tag-icon">🌲</span><b>숲길</b>', g.x, 3.7, g.z), x: g.x, z: g.z, near: PLACE_NEAR.gate, inside: 0 })),
+  ...GATES.map((g) => ({ el: tag3d(`<span class="gb-tag-icon">${g.icon}</span><b>${g.name}</b>`, g.x, 3.7, g.z), x: g.x, z: g.z, near: PLACE_NEAR.gate, inside: 0 })),
   ...SPOTS.map((sp) => ({ el: tag3d(`<span class="gb-tag-icon">${sp.icon}</span><b>${sp.name}</b>`, sp.x, world.heightAt(sp.x, sp.z) + 3.4, sp.z), x: sp.x, z: sp.z, near: PLACE_NEAR.spot, inside: sp.r * 0.6 })),
   { el: tag3d('<span class="gb-tag-icon">🎈</span><b>불멍 아레나행 열기구</b>', BALLOON.camp.x, 4.6, BALLOON.camp.z), x: BALLOON.camp.x, z: BALLOON.camp.z, near: PLACE_NEAR.spot, inside: 3 },
 ];
@@ -2176,6 +2212,9 @@ function updatePlaceTags(dt) {
     const d = Math.hypot(me.x - t.x, me.z - t.z);
     t.el.classList.toggle('far', d > t.near || d < t.inside);
   }
+  for (const ch of [npc, keeper, exchange.camp.ch, petShop.ch, gearShops.camp.ch]) { // 트인 호수 건너편에서 캠핑장 가게 이름표가 떠 보이지 않게
+    ch.labelEl.classList.toggle('faraway', Math.hypot(me.x - ch.root.position.x, me.z - ch.root.position.z) > 38);
+  }
 }
 const trailSeen = new Set(); // 이번 접속에서 처음 온 쉼터만 알린다
 let trailT = 0, wasOutside = false;
@@ -2184,10 +2223,15 @@ function updateTrail(dt) {
   if (trailT > 0 || !me) return;
   trailT = 0.5;
   if (state.zone === 'arena' || state.ride != null) return; // 아레나 · 열기구는 숲길이 아니다
-  const outside = me.x < FENCE.minX - 1.2 || me.x > FENCE.maxX + 1.2 || me.z < FENCE.minZ - 1.2 || me.z > FENCE.maxZ + 1.2;
+  if (inYard(me.x, me.z) && !trailSeen.has('yard')) {
+    trailSeen.add('yard');
+    UI.toast('🎪 부스 마당이에요 · 💱 환전 · ⚔️ 장비 · 🐾 펫, 안쪽 들판엔 도깨비가 많아요', 4200);
+    track('yard_enter');
+  }
+  const outside = !inYard(me.x, me.z, 3) && (me.x < FENCE.minX - 1.2 || me.x > FENCE.maxX + 1.2 || me.z < FENCE.minZ - 1.2 || me.z > FENCE.maxZ + 1.2);
   if (outside && !wasOutside && !trailSeen.has('enter')) {
     trailSeen.add('enter');
-    UI.toast('🌲 숲길이에요. 한 바퀴 천천히 걸어 봐요', 2800);
+    UI.toast('🌊 호수 산책로예요. 물가를 따라 한 바퀴 걸어 봐요', 2800);
     track('trail_enter');
   }
   wasOutside = outside;
@@ -2313,33 +2357,142 @@ powderRow.addEventListener('wheel', (e) => {
 }, { passive: false });
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(markPowderOverflow).observe(powderRow);
 
-// ---------------------------------------------------------------- 🎒 가방 (서 있을 때 가진 가루 보기)
+// ---------------------------------------------------------------- 🎒 통합 가방 (v1.29): 코인 · 장작 · 지팡이 · 장비 · 가루를 한 칸씩
+// 칸을 누르면 아래에 그 물건 설명과 쓰는 버튼 (지팡이 휘두르기 · 가루를 지팡이에 담기 · 장비 들기)
 let bagLast = -1;
+const gearOf = () => GEAR_BY_ID[state.inv.gearOn] || GEAR_BY_ID.hand;
+function bagSlots() {
+  const inv = state.inv, wi = wandPowderIdx();
+  const tab = state.bagTab || 'all', out = [];
+  if (tab === 'all') out.push(
+    { k: 'coin', ico: '🪙', n: inv.coins, name: '코인' },
+    { k: 'wood', ico: '🪵', n: inv.wood, name: '장작', sub: inv.stored ? `창고 ${inv.stored}` : '' },
+  );
+  if (tab !== 'gear') out.push({ k: 'wand', ico: '🪄', n: inv.wands, name: '마법 지팡이', dot: wi >= 0 ? state.inv.powders[wi].color : null, dim: !inv.wands });
+  if (tab !== 'use') for (const G of GEAR) if (G.id === 'hand' || inv.gear.includes(G.id)) out.push({ k: `gear:${G.id}`, ico: G.icon, name: G.name, on: inv.gearOn === G.id, sub: G.kind === 'ranged' ? '원거리' : '근거리' });
+  if (tab !== 'gear') for (const g of groupPowders(inv.powders)) out.push({ k: `pw:${g.key}`, powder: g.p, n: g.idxs.length, name: powderLabel(g.p).kind, sub: powderLabel(g.p).sub, sel: state.wandPowder === g.key });
+  return out;
+}
 function refreshBag() {
-  const list = state.inv.powders;
-  const n = list.length;
-  $('bagCount').textContent = n || ''; // 비어 있으면 숫자를 숨긴다
+  const inv = state.inv, list = inv.powders;
+  const n = list.length + (inv.wands | 0);
+  $('bagCount').textContent = n || ''; // 가루 + 지팡이 (비어 있으면 숫자를 숨긴다)
   if (bagLast >= 0 && n > bagLast) { $('bagBtn').classList.remove('bump'); void $('bagBtn').offsetWidth; $('bagBtn').classList.add('bump'); }
   bagLast = n;
-  $('bagBtn').classList.toggle('has-legend', list.some((p) => p.legend));
+  $('bagBtn').classList.toggle('has-legend', list.some((p) => p.legend) || inv.wands > 0);
   if ($('bagPanel').classList.contains('hidden')) return;
-  const legend = list.filter((p) => p.legend).length;
-  $('bagSub').textContent = n ? `마법 가루 ${n}개${legend ? ` · ✦ 특별한 가루 ${legend}개` : ''}` : '';
-  $('bagList').innerHTML = n ? UI.powderGrid(list)
-    : `<div class="bag-empty">가루가 없어요.<br>길 건너 <b>루미</b>에게 가면 ${CFG.BASE_POWDERS}개까지 채워 줘요 ✨</div>`;
+  const slots = bagSlots();
+  if (!slots.some((x) => x.k === state.bagSel)) state.bagSel = state.bagTab === 'gear' || !inv.wands ? `gear:${inv.gearOn}` : 'wand';
+  $('bagPanel').querySelectorAll('[data-bt]').forEach((b) => b.classList.toggle('on', b.dataset.bt === (state.bagTab || 'all')));
+  $('bagSub').textContent = `🪙 ${inv.coins} · 🪵 ${inv.wood} · 🪄 ${inv.wands} · ✨ ${list.length}`;
+  $('bagGrid').innerHTML = slots.map((x) => {
+    const ico = x.powder ? powderIco(x.powder, 'bs-pw') : `<span class="bs-ico">${x.ico}</span>`;
+    return `<button type="button" class="bslot${x.k === state.bagSel ? ' cur' : ''}${x.on ? ' on' : ''}${x.sel ? ' sel' : ''}${x.dim ? ' dim' : ''}${x.powder?.legend ? ' legend' : ''}" data-k="${escHtml(x.k)}">`
+      + `${ico}<span class="bs-name">${escHtml(x.name)}</span>${x.sub ? `<small class="bs-sub">${escHtml(x.sub)}</small>` : ''}`
+      + `${x.n != null && (x.n > 1 || x.k === 'coin' || x.k === 'wood' || x.k === 'wand') ? `<b class="bs-n">${x.n}</b>` : ''}`
+      + `${x.on ? '<i class="bs-tag">들고 있음</i>' : ''}${x.sel ? '<i class="bs-tag">🪄 담음</i>' : ''}${x.dot ? `<i class="bs-dot" style="background:${x.dot}"></i>` : ''}</button>`;
+  }).join('');
+  $('bagDetail').innerHTML = bagDetail(slots.find((x) => x.k === state.bagSel));
 }
+function bagDetail(x) {
+  if (!x) return '';
+  const inv = state.inv;
+  if (x.k === 'coin') return `<b>🪙 코인 ${inv.coins}개</b><p>매일 00시에 5개보다 적으면 5개로 채워져요. ⚔️ 장비 공방 · ✨ 루미 공방 · 🐾 펫 분양 · 🍢 푸드코트에서 써요. 💱 동동이에게 장작 5개를 코인 1개로 바꿀 수 있어요</p>`;
+  if (x.k === 'wood') return `<b>🪵 장작 ${inv.wood}개</b>${inv.stored ? ` <small>(창고 ${inv.stored}개)</small>` : ''}<p>화로에 ${CFG.WOOD_PER_FIRE}개를 쌓아 불을 피워요. 손에는 ${CFG.MAX_WOOD}개까지, 넘치면 보리 · 콩이의 창고에 맡겨요</p>`;
+  if (x.k === 'wand') {
+    const wi = wandPowderIdx(), wp = wi >= 0 ? inv.powders[wi] : null;
+    if (!inv.wands) return `<b>🪄 마법 지팡이</b><p>아직 없어요. 떠다니는 <b>도깨비</b>의 체력(${WAND.hp})을 다 깎으면 하나 줘요. 휘두르면 보는 쪽으로 불꽃이 날아가 터지고, 장작만 쌓인 화로에 닿으면 불이 붙어요</p>`;
+    return `<b>🪄 마법 지팡이 ${inv.wands}개</b><p>${wp ? `<b>${escHtml(wp.name)}</b>를 담았어요. 휘두르면 그 가루 색 · 효과로 터져요` : '기본 불꽃이에요. 가루를 담으면 그 가루 효과로 터져요'} · ${isTouch ? '🪄 버튼을' : 'Q 를'} 누르고 있으면 에임이 나오고, 떼면 그곳으로 쏴요</p>`
+      + `<div class="bd-btns"><button type="button" class="btn" data-act="cast">🪄 휘두르기${isTouch ? '' : ' <small>Q</small>'}</button></div>`;
+  }
+  if (x.k.startsWith('gear:')) {
+    const G = GEAR_BY_ID[x.k.slice(5)];
+    return `<b>${G.icon} ${G.name}</b> <small>${G.kind === 'ranged' ? '원거리' : '근거리'} · ${G.range}m · 데미지 ${G.dmg[0]}~${G.dmg[1]}</small><p>${G.desc}. 도깨비 근처에서 ${isTouch ? '빨간 공격 버튼' : '<kbd>Ctrl</kbd>'}로 ${G.kind === 'ranged' ? '쏴요' : '때려요'}. 꾹 누르면 계속 ${G.kind === 'ranged' ? '쏴요' : '때려요'}</p>`
+      + `<div class="bd-btns">${x.on ? '<button type="button" class="btn ghost" disabled>✔ 들고 있어요</button>' : `<button type="button" class="btn" data-act="equip" data-id="${G.id}">${G.icon} 들기</button>`}</div>`;
+  }
+  if (x.k.startsWith('pw:')) {
+    const p = x.powder, fest = p.effect === 'festival';
+    return `<b>${escHtml(p.name)}</b>${x.n > 1 ? ` <small>× ${x.n}</small>` : ''}<p>${fest ? '아레나 객석 모닥불에 앉아 뿌리면 페스티벌 쇼가 열려요 (지팡이에는 담을 수 없어요)' : '불 붙은 모닥불에 앉아 뿌리거나, 지팡이에 담아 서서 쏠 수 있어요'}</p>`
+      + (fest ? '' : `<div class="bd-btns"><button type="button" class="btn${x.sel ? ' ghost' : ''}" data-act="load" data-k="${escHtml(x.k.slice(3))}">${x.sel ? '🪄 지팡이에서 빼기' : '🪄 지팡이에 담기'}</button></div>`);
+  }
+  return '';
+}
+/** 가방 열고 닫기: 같은 탭이 열려 있으면 닫고, 아니면 그 탭으로 연다 (I 전체 · E 장비) */
+function toggleBag(tab) {
+  const open = !$('bagPanel').classList.contains('hidden');
+  if (open && (state.bagTab || 'all') === tab) { setBag(false); return; }
+  state.bagTab = tab;
+  if (tab === 'gear') state.bagSel = `gear:${state.inv.gearOn}`;
+  setBag(true);
+}
+$('bagPanel').addEventListener('click', (e) => {
+  const bt = e.target.closest('[data-bt]');
+  if (bt) { state.bagTab = bt.dataset.bt; refreshBag(); return; }
+  const act = e.target.closest('[data-act]');
+  if (act) {
+    const a = act.dataset.act;
+    if (a === 'cast') { setBag(false); castWand(); return; }
+    if (a === 'equip') { net.send({ t: 'gearOn', id: act.dataset.id }); track('gear_equip', { gear: act.dataset.id }); return; }
+    if (a === 'load') {
+      const key = act.dataset.k;
+      state.wandPowder = state.wandPowder === key ? null : key;
+      if (state.wandPowder && !state.inv.wands) UI.toast('지팡이를 얻으면 이 가루로 불꽃을 쏠 수 있어요 🪄', 2200);
+      refreshBag(); return;
+    }
+  }
+  const slot = e.target.closest('.bslot');
+  if (slot) { state.bagSel = slot.dataset.k; refreshBag(); }
+});
 function setBag(open) {
   $('bagPanel').classList.toggle('hidden', !open);
   $('bagBtn').classList.toggle('on', open);
   if (open) refreshBag();
 }
-$('bagBtn').onclick = (e) => { e.stopPropagation(); e.currentTarget.blur(); setBag($('bagPanel').classList.contains('hidden')); };
+$('bagBtn').onclick = (e) => { e.stopPropagation(); e.currentTarget.blur(); if ($('bagPanel').classList.contains('hidden')) toggleBag('all'); else setBag(false); };
 addEventListener('pointerdown', (e) => {
   if (!$('bagPanel').classList.contains('hidden') && !e.target.closest('#bagPanel, #bagBtn')) setBag(false);
 }, true);
 
 // ---------------------------------------------------------------- 상호작용
-function findInteraction() {
+function findInteraction() { return findInteraction0(); }
+/** ⚔️ 공격할 도깨비: 근거리는 사거리 안 가장 가까운 것, 원거리는 화면이 보는 쪽 (캐릭터가 나를 보고 있으면 캐릭터가 보는 쪽)부터 */
+function attackTarget() {
+  if (!me || state.tent || state.sitting || state.lounge || state.ride != null) return null;
+  const G = gearOf(), now = serverNow();
+  const view = cam.yaw + Math.PI, face = me.char.root.rotation.y;
+  const dirs = Math.cos(view - face) < 0 ? [face, view] : [view, face];
+  return G.kind === 'ranged' ? sprites.aim(me, state.zone, now, G.range, dirs) : sprites.nearest(me, state.zone, now, G.range);
+}
+/** ⚔️ 사냥모드 (v1.31): 켜야 공격 안내와 모바일 공격 버튼이 나온다 (PC R · 모바일 ⚔️ 버튼). PC 에서 Ctrl 을 누르면 저절로 켜진다 */
+const huntBtn = document.createElement('button');
+huntBtn.id = 'huntBtn'; huntBtn.type = 'button';
+huntBtn.className = isTouch ? 'rpg-btn hunt-btn hidden' : 'bag-btn hunt-btn';
+huntBtn.title = '사냥모드 (R)'; huntBtn.setAttribute('aria-label', '사냥모드');
+huntBtn.innerHTML = isTouch ? `<span class="r-ico">${icon('swords')}</span>` : `${icon('swords')}<kbd>R</kbd>`;
+$('hud').appendChild(huntBtn);
+function setHunt(on, quiet = false) {
+  if (state.hunt === on) return;
+  state.hunt = on;
+  huntBtn.classList.toggle('on', on); huntBtn.setAttribute('aria-pressed', String(on));
+  keys.delete('Attack');
+  if (!quiet) UI.toast(on ? `⚔️ 사냥모드 켜짐 · ${isTouch ? '큰 버튼으로' : 'Ctrl로'} 공격해요` : '🔥 사냥모드 꺼짐 · 편하게 쉬어요', 1800);
+}
+if (isTouch) { huntBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); setHunt(!state.hunt); }); huntBtn.addEventListener('contextmenu', (e) => e.preventDefault()); }
+else huntBtn.onclick = (e) => { e.currentTarget.blur(); setHunt(!state.hunt); };
+let lastSwing = 0;
+/** ⚔️ 공격 (Ctrl · 모바일 공격 버튼): 도깨비가 있으면 치고, 없으면 허공에 휘두르기만 */
+function attack(hold = false) {
+  if (!me || UI.dialogOpen() || state.sitting || state.lounge || state.ride != null) return;
+  const t = attackTarget();
+  if (t) { tapSprite(t.e); return; }
+  if (hold) return;
+  const G = gearOf(), now = performance.now();
+  if (now - lastSwing < G.cd || me.char.busy()) return;
+  lastSwing = now;
+  me.char.setWeapon(G.id);
+  me.char.play(G.kind === 'ranged' ? 'shoot' : 'bonk');
+}
+function findInteraction0() {
   if (!me) return null;
   if (state.ride != null) return { type: 'riding' };
   if (state.sitting) return { type: 'seated', pit: pits.get(state.sitting.pit) };
@@ -2355,6 +2508,9 @@ function findInteraction() {
       const dp = Math.hypot(me.x - petShop.front.x, me.z - petShop.front.z);
       if (dp < RANGE.npc && dp < bestD) { best = { type: 'petshop' }; bestD = dp; }
     }
+    { const gs = gearShopHere(); // ⚔️ 장비 공방 (부스 마당 탕탕이 · 아레나 뚝딱이)
+      const dg = gs ? Math.hypot(me.x - gs.front.x, me.z - gs.front.z) : 99;
+      if (dg < RANGE.npc && dg < bestD) { best = { type: 'gearshop' }; bestD = dg; } }
     { // 💱 환전소 (캠핑장 동동이 · 아레나 도토리)
       const E = EXCHANGE[state.zone], de = E && Math.hypot(me.x - E.x, me.z - E.z);
       if (E && de < RANGE.npc && de < bestD) { best = { type: 'exchange' }; bestD = de; }
@@ -2432,58 +2588,64 @@ function promptFor(it) {
   const inv = state.inv;
   if (!it) return [null];
   if (it.type === 'chop') {
-    return woodcut.stateOf(it.idx) === 'empty' ? ['<kbd>E</kbd> 통나무 올리기 <small>(꾹 누르면 계속 패요)</small>'] : ['<kbd>E</kbd> 장작 패기 <small>(꾹 누르기)</small>'];
+    return woodcut.stateOf(it.idx) === 'empty' ? ['<kbd>Space</kbd> 통나무 올리기 <small>(꾹 누르면 계속 패요)</small>'] : ['<kbd>Space</kbd> 장작 패기 <small>(꾹 누르기)</small>'];
   }
-  if (it.type === 'npc') return ['<kbd>E</kbd> 루미와 이야기하기'];
-  if (it.type === 'resident') return [`<kbd>E</kbd> ${it.e.r.name}에게 말 걸기 ${it.e.r.icon}`];
-  if (it.type === 'keeper') return [`<kbd>E</kbd> 장작 창고 열기 📦 <small>(맡긴 장작 ${inv.stored}개)</small>`];
-  if (it.type === 'guestbook') return ['<kbd>E</kbd> 방명록 펼쳐 보기 📖'];
-  if (it.type === 'board') return ['<kbd>E</kbd> 캠핑장 소식 보기 📌'];
+  if (it.type === 'npc') return ['<kbd>Space</kbd> 루미와 이야기하기'];
+  if (it.type === 'resident') return [`<kbd>Space</kbd> ${it.e.r.name}에게 말 걸기 ${it.e.r.icon}`];
+  if (it.type === 'keeper') return [`<kbd>Space</kbd> 장작 창고 열기 📦 <small>(맡긴 장작 ${inv.stored}개)</small>`];
+  if (it.type === 'guestbook') return ['<kbd>Space</kbd> 방명록 펼쳐 보기 📖'];
+  if (it.type === 'board') return ['<kbd>Space</kbd> 캠핑장 소식 보기 📌'];
   if (it.type === 'tentDoor') {
     const n = tentCount(it.t);
-    return n >= CFG.TENT_CAP ? [`🏕️ ${it.t.label}은(는) 꽉 찼어요 (${n}/${CFG.TENT_CAP}명)`, true] : [`<kbd>E</kbd> 텐트 들어가기 ⛺ <small>(${n}/${CFG.TENT_CAP}명 · 안에서 한 말은 텐트 안에만 들려요)</small>`];
+    return n >= CFG.TENT_CAP ? [`🏕️ ${it.t.label}은(는) 꽉 찼어요 (${n}/${CFG.TENT_CAP}명)`, true] : [`<kbd>Space</kbd> 텐트 들어가기 ⛺ <small>(${n}/${CFG.TENT_CAP}명 · 안에서 한 말은 텐트 안에만 들려요)</small>`];
   }
-  if (it.type === 'tentExit') return ['<kbd>E</kbd> 텐트 밖으로 나가기 🚪'];
-  if (it.type === 'egg') return ['<kbd>E</kbd> 풀숲에서 반짝이는 걸 줍기 ✨'];
-  if (it.type === 'chair') return [it.kind === 'hill' ? '<kbd>E</kbd> 벤치에 앉아 노을 보기 🌅' : '<kbd>E</kbd> 벤치에 앉아 쉬기 🪑'];
-  if (it.type === 'lounge') return ['<kbd>E</kbd> 일어나기 · 화면을 끌어 둘러봐요'];
-  if (it.type === 'riding') return arena.b.at ? [`🎈 ${Math.ceil(arena.b.next)}초 뒤 출발 · <kbd>E</kbd> 내리기`] : [`🎈 ${arena.b.to === 'arena' ? '불멍 아레나로' : '캠핑장으로'} 날아가는 중…`, true];
-  if (it.type === 'balloon') return [`<kbd>E</kbd> 열기구 타기 🎈 <small>(${state.zone === 'arena' ? '캠핑장행' : '불멍 아레나행'} · ${Math.ceil(arena.b.next)}초 뒤 출발)</small>`];
+  if (it.type === 'tentExit') return ['<kbd>Space</kbd> 텐트 밖으로 나가기 🚪'];
+  if (it.type === 'egg') return ['<kbd>Space</kbd> 풀숲에서 반짝이는 걸 줍기 ✨'];
+  if (it.type === 'sprite') {
+    const G = gearOf(), ro = (w) => { const c = w.charCodeAt(w.length - 1) - 0xac00; return c >= 0 && c % 28 && c % 28 !== 8 ? '으로' : '로'; }; // 받침 있으면 「으로」 (ㄹ 받침은 「로」)
+    const what = G.id === 'hand' ? `${sprites.kind.name} 톡!` : `${G.name}${ro(G.name)} ${G.kind === 'ranged' ? '쏘기' : '때리기'}`;
+    return [`${isTouch ? '' : '<kbd>Ctrl</kbd> '}${G.icon} ${what} <small>(${G.kind === 'ranged' ? `${it.d.toFixed(0)}m · ` : ''}체력 ${it.e.hp}/${WAND.hp} · 꾹 누르면 계속 · 다 깎으면 🪄)</small>`];
+  }
+  if (it.type === 'gearshop') return [`<kbd>Space</kbd> ⚔️ ${gearShopHere()?.E.name}의 장비 공방 <small>(코인으로 도깨비 잡는 장비 · 지금 코인 ${inv.coins}개)</small>`];
+  if (it.type === 'chair') return [it.kind === 'hill' ? '<kbd>Space</kbd> 벤치에 앉아 노을 보기 🌅' : '<kbd>Space</kbd> 벤치에 앉아 쉬기 🪑'];
+  if (it.type === 'lounge') return ['<kbd>Space</kbd> 일어나기 · 화면을 끌어 둘러봐요'];
+  if (it.type === 'riding') return arena.b.at ? [`🎈 ${Math.ceil(arena.b.next)}초 뒤 출발 · <kbd>Space</kbd> 내리기`] : [`🎈 ${arena.b.to === 'arena' ? '불멍 아레나로' : '캠핑장으로'} 날아가는 중…`, true];
+  if (it.type === 'balloon') return [`<kbd>Space</kbd> 열기구 타기 🎈 <small>(${state.zone === 'arena' ? '캠핑장행' : '불멍 아레나행'} · ${Math.ceil(arena.b.next)}초 뒤 출발)</small>`];
   if (it.type === 'balloonWait') return [`🎈 열기구가 오는 중이에요 <small>(1분마다 출발 · 승강장 전광판을 봐 주세요)</small>`, true];
-  if (it.type === 'arenaBooth') return ['<kbd>E</kbd> 무대 신청 · 타임테이블 보기 🎤'];
-  if (it.type === 'timetable') return ['<kbd>E</kbd> 아레나 무대 타임테이블 보기 🎤'];
-  if (it.type === 'dance') return ['<kbd>E</kbd> 무대에서 춤추기 🕺 <small>(움직이면 멈춰요)</small>'];
-  if (it.type === 'arenaNpc') return [`<kbd>E</kbd> ${it.n.p.name}에게 말 걸기 ${it.n.p.icon}`];
-  if (it.type === 'festBooth') return inv.coins >= CFG.FESTIVAL_PRICE ? [`<kbd>E</kbd> ✦ 페스티벌 가루 사기 <small>(코인 🪙${CFG.FESTIVAL_PRICE}개)</small>`] : [`✦ 페스티벌 가루는 코인 🪙${CFG.FESTIVAL_PRICE}개 <small>(지금 코인 ${inv.coins}개 · 💱 도토리에게 장작을 코인으로 바꿔요)</small>`, true];
-  if (it.type === 'petshop') return [`<kbd>E</kbd> 🐾 ${PET_SHOP.name}의 마시멜로 분양소 <small>(코인으로 펫 분양 · 지금 코인 ${inv.coins}개)</small>`];
+  if (it.type === 'arenaBooth') return ['<kbd>Space</kbd> 무대 신청 · 타임테이블 보기 🎤'];
+  if (it.type === 'timetable') return ['<kbd>Space</kbd> 아레나 무대 타임테이블 보기 🎤'];
+  if (it.type === 'dance') return ['<kbd>Space</kbd> 무대에서 춤추기 🕺 <small>(움직이면 멈춰요)</small>'];
+  if (it.type === 'arenaNpc') return [`<kbd>Space</kbd> ${it.n.p.name}에게 말 걸기 ${it.n.p.icon}`];
+  if (it.type === 'festBooth') return inv.coins >= CFG.FESTIVAL_PRICE ? [`<kbd>Space</kbd> ✦ 페스티벌 가루 사기 <small>(코인 🪙${CFG.FESTIVAL_PRICE}개)</small>`] : [`✦ 페스티벌 가루는 코인 🪙${CFG.FESTIVAL_PRICE}개 <small>(지금 코인 ${inv.coins}개 · 💱 도토리에게 장작을 코인으로 바꿔요)</small>`, true];
+  if (it.type === 'petshop') return [`<kbd>Space</kbd> 🐾 ${PET_SHOP.name}의 마시멜로 분양소 <small>(코인으로 펫 분양 · 지금 코인 ${inv.coins}개)</small>`];
   if (it.type === 'exchange') {
     const E = EXCHANGE[state.zone], n = Math.floor(inv.wood / CFG.EXCHANGE_WOOD);
-    if (n > 0) return [`<kbd>E</kbd> 💱 ${E.name}의 환전소 <small>(장작 ${CFG.EXCHANGE_WOOD}개 ⇄ 코인 1개 · 지금 장작 ${inv.wood}개 · 코인 ${inv.coins}개)</small>`];
-    if (inv.coins > 0 && inv.wood + CFG.EXCHANGE_WOOD <= CFG.MAX_WOOD) return [`<kbd>E</kbd> 💱 ${E.name}에게 코인을 장작으로 바꾸기 <small>(코인 1개 = 장작 ${CFG.EXCHANGE_WOOD}개 · 지금 코인 ${inv.coins}개)</small>`];
+    if (n > 0) return [`<kbd>Space</kbd> 💱 ${E.name}의 환전소 <small>(장작 ${CFG.EXCHANGE_WOOD}개 ⇄ 코인 1개 · 지금 장작 ${inv.wood}개 · 코인 ${inv.coins}개)</small>`];
+    if (inv.coins > 0 && inv.wood + CFG.EXCHANGE_WOOD <= CFG.MAX_WOOD) return [`<kbd>Space</kbd> 💱 ${E.name}에게 코인을 장작으로 바꾸기 <small>(코인 1개 = 장작 ${CFG.EXCHANGE_WOOD}개 · 지금 코인 ${inv.coins}개)</small>`];
     return [`💱 ${E.name}: 장작 ${CFG.EXCHANGE_WOOD}개 ⇄ 코인 🪙1개로 바꿔 줘요 <small>(지금 장작 ${inv.wood}개 · 코인 ${inv.coins}개)</small>`, true];
   }
   if (it.type === 'food') {
     const F = FOODS[it.shop.id];
     if (state.food) return [`${F.e} ${F.name} · 코인 🪙${F.price}개 <small>(먼저 들고 있는 걸 다 먹어요 · ${isTouch ? '먹기 버튼' : 'F'})</small>`, true];
-    return inv.coins >= F.price ? [`<kbd>E</kbd> ${F.e} ${F.name} 사기 <small>(코인 🪙${F.price}개 · ${F.bites}입)</small>`]
+    return inv.coins >= F.price ? [`<kbd>Space</kbd> ${F.e} ${F.name} 사기 <small>(코인 🪙${F.price}개 · ${F.bites}입)</small>`]
       : [`${F.e} ${F.name} · 코인 🪙${F.price}개 <small>(지금 코인 ${inv.coins}개 · 💱 도토리에게 장작을 코인으로 바꿔요)</small>`, true];
   }
   if (it.type === 'pit') {
     const p = it.pit;
     if (p.state === 'empty') {
-      if (inv.wood >= W) return [`<kbd>E</kbd> 장작 쌓기 <small>(🪵 ${W}개 사용)</small>`];
-      return p.freeSeats() > 0 ? [`<kbd>E</kbd> 의자에 앉아 쉬기 <small>(장작 ${W}개면 불을 피울 수 있어요 · 🪵 ${inv.wood}/${W})</small>`] : ['자리가 꽉 찼어요', true];
+      if (inv.wood >= W) return [`<kbd>Space</kbd> 장작 쌓기 <small>(🪵 ${W}개 사용)</small>`];
+      return p.freeSeats() > 0 ? [`<kbd>Space</kbd> 의자에 앉아 쉬기 <small>(장작 ${W}개면 불을 피울 수 있어요 · 🪵 ${inv.wood}/${W})</small>`] : ['자리가 꽉 찼어요', true];
     }
-    if (p.state === 'stacked') return ['<kbd>E</kbd> 불 붙이기 🔥'];
-    if (p.state === 'lit') return p.freeSeats() > 0 ? [isArenaPit(p) ? '<kbd>E</kbd> 객석 모닥불에 앉아 무대 보기 🎤' : '<kbd>E</kbd> 앉아서 불멍하기 🔥'] : ['자리가 꽉 찼어요', true];
+    if (p.state === 'stacked') return ['<kbd>Space</kbd> 불 붙이기 🔥'];
+    if (p.state === 'lit') return p.freeSeats() > 0 ? [isArenaPit(p) ? '<kbd>Space</kbd> 객석 모닥불에 앉아 무대 보기 🎤' : '<kbd>Space</kbd> 앉아서 불멍하기 🔥'] : ['자리가 꽉 찼어요', true];
   }
   if (it.type === 'seated') {
     const p = it.pit;
-    if (p.stove && p.state !== 'lit') return [`<kbd>E</kbd> 일어나기 · 장작 ${W}개로 화로를 피울 수 있어요 · 노래는 TV장 스피커로`];
-    if (p.state !== 'lit') return ['<kbd>E</kbd> 일어나기 · 불을 피우면 가루 · 노래를 쓸 수 있어요'];
+    if (p.stove && p.state !== 'lit') return [`<kbd>Space</kbd> 일어나기 · 장작 ${W}개로 화로를 피울 수 있어요 · 노래는 TV장 스피커로`];
+    if (p.state !== 'lit') return ['<kbd>Space</kbd> 일어나기 · 불을 피우면 가루 · 노래를 쓸 수 있어요'];
     const n = inv.powders.length;
-    if (n) return [`<kbd>1</kbd>${n > 1 ? `~<kbd>${n}</kbd>` : ''} 가루 뿌리기 · <kbd>E</kbd> 일어나기`];
-    return ['<kbd>E</kbd> 일어나기 · 루미에게 받은 가루가 있으면 뿌릴 수 있어요'];
+    if (n) return [`<kbd>1</kbd>${n > 1 ? `~<kbd>${n}</kbd>` : ''} 가루 뿌리기 · <kbd>Space</kbd> 일어나기`];
+    return ['<kbd>Space</kbd> 일어나기 · 루미에게 받은 가루가 있으면 뿌릴 수 있어요'];
   }
   return [null];
 }
@@ -2535,6 +2697,8 @@ function interact(it) {
     else net.send({ t: 'foodBuy', shop: it.shop.id });
   }
   else if (it.type === 'egg') { faceTo(EGG.x, EGG.z); me.char.play('light', { onImpact: () => {} }); net.send({ t: 'egg' }); }
+  else if (it.type === 'sprite') tapSprite(it.e);
+  else if (it.type === 'gearshop') openGear();
 }
 /** 문 앞 「들어가기」: 문 안쪽에 서서 화로를 바라본다. 카메라는 들어가기 전 높이 · 거리를 기억해 두고 텐트 안에 맞춘다 */
 function enterTent(t) {
@@ -2595,7 +2759,7 @@ function updateTentState() {
     } else if (prev) UI.toast('🌙 텐트 밖으로 나왔어요', 1800);
   }
   // 텐트 안에서는 바깥 NPC 이름표가 벽 너머로 보이지 않게
-  if (npc.root.visible === !!state.tent) { npc.root.visible = !state.tent; keeper.root.visible = !state.tent; }
+  if (npc.root.visible === !!state.tent) { npc.root.visible = !state.tent; keeper.root.visible = !state.tent; for (const k of [petShop, exchange.camp, gearShops.camp]) k.ch.root.visible = !state.tent; }
   // 다른 텐트 안에 있는 사람은 벽 · 지붕에 가려지므로 이름표 · 말풍선까지 숨긴다
   // (보이기 · 숨기기는 updateRemotes 에서 아레나 · 열기구와 함께 정한다)
 }
@@ -2728,6 +2892,264 @@ function throwPowder(i) {
   track('powder_use', { powder: state.inv.powders[i].effect });
 }
 
+// ---------------------------------------------------------------- 🪄 불씨 도깨비 · 마법 지팡이 (v1.29)
+let lastTap = 0;
+function tapSprite(e) {
+  const G = gearOf(), now = performance.now();
+  if (now - lastTap < G.cd) return;
+  lastTap = now;
+  faceTo(e.pos.x, e.pos.z);
+  me.char.setWeapon(G.id);
+  me.char.play(G.kind === 'ranged' ? 'shoot' : 'bonk', { onImpact: () => {} });
+  net.send({ t: 'tap', id: e.s.id });
+}
+/** 데미지 숫자: 도깨비 머리 위로 튀어 오른다 (치명타는 크고 빨갛게) */
+function dmgText(pos, dmg, crit, mine) {
+  const el = document.createElement('div');
+  const inner = document.createElement('span');
+  inner.className = `dmg-num${crit ? ' crit' : ''}${mine ? '' : ' other'}`;
+  inner.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * 40)}px`);
+  inner.textContent = crit ? `💥${dmg}` : `${dmg}`;
+  el.appendChild(inner);
+  const o = new CSS2DObject(el);
+  o.position.copy(pos);
+  scene.add(o);
+  setTimeout(() => { scene.remove(o); el.remove(); }, 1000);
+}
+const SHOT_FX = { water: { color: '#7fd4ff', T: 0.22 }, sling: { color: '#8a5a34', T: 0.3 } };
+net.on('sprites', (m) => { for (const e of sprites.list) sprites.set({ id: e.s.id, hp: WAND.hp, back: 0 }); for (const st of m.list) sprites.set(st); });
+net.on('sprite', (m) => {
+  const e = sprites.get(m.id);
+  if (!e) return;
+  const p = new THREE.Vector3(e.pos.x, 1, e.pos.z);
+  const mine = m.hit === state.myId;
+  const G = GEAR_BY_ID[m.w] || GEAR_BY_ID.hand;
+  // 다른 사람이 친 모습 (내 건 이미 눌렀을 때 움직였다)
+  if (m.hit && !mine) { const r = remotes.get(m.hit); if (r) { r.ch.setWeapon(G.id); r.ch.play(G.kind === 'ranged' ? 'shoot' : 'bonk'); } }
+  const land = () => {
+    sprites.set(m);
+    if (m.hit) {
+      sprites.hit(m.id);
+      effects.spark(p.clone().setY(0.9), sprites.kind.spark);
+      sound.mobHit(sprites.kind.mat, G.id, m.crit, volAt(p));
+      if (m.dmg) dmgText(p.clone().setY(1.3), m.dmg, m.crit, mine);
+    }
+    if (m.caught) {
+      sprites.poof(m.id);
+      effects.play('sparkle', p.clone().setY(0.4), sprites.kind.spark);
+      sound.mobPop(sprites.kind.mat, volAt(p));
+      if (m.caught === state.myId) {
+        track('sprite_catch', { where: state.zone, gear: G.id });
+        if (m.full) UI.toast(`가방에 지팡이가 가득해요 (최대 ${WAND.max}개) · 휘둘러서 써 봐요 🪄`, 3200);
+        else {
+          floatText('+1 🪄', me.char.root.position.clone().setY(2.55));
+          sound.gift?.();
+          if (!state.wandHinted) { state.wandHinted = true; UI.toast(isTouch ? '🪄 마법 지팡이를 얻었어요! 🪄 버튼을 누르고 있으면 조준, 떼면 발사예요 · 옆 동그라미에서 가루를 골라요' : '🪄 마법 지팡이를 얻었어요! Q 를 누르고 있으면 마우스로 조준, 떼면 발사예요 · 숫자키로 가루를 골라요', 5200); }
+          else UI.toast('🪄 마법 지팡이를 얻었어요!', 2000);
+        }
+      }
+    }
+  };
+  // 원거리: 물줄기 · 솔방울이 날아가 닿은 뒤에 숫자가 뜬다
+  const fx = m.hit && SHOT_FX[G.id];
+  if (fx) {
+    const shooter = mine ? me?.char : remotes.get(m.hit)?.ch;
+    const from = shooter ? shooter.handWorldPos() : new THREE.Vector3(m.fx, 1.3, m.fz);
+    effects.bolt(from, p.clone().setY(0.95), fx.color, fx.T);
+    setTimeout(land, fx.T * 1000);
+  } else land();
+});
+// ⚔️ 장비 공방 창
+function openGear() {
+  const gs = gearShopHere();
+  if (!gs) return;
+  faceTo(gs.E.x, gs.E.z);
+  gs.ch.play('wave');
+  $('gearPanel').querySelector('.ex-head').textContent = `⚔️ ${gs.E.name}의 장비 공방`;
+  track('gear_open');
+  $('gearSay').textContent = state.inv.gear.length ? '오늘도 사냥 나가? 장비는 가방에서 골라 들면 돼 ⚔️' : '도깨비 잡으러 가? 멀리서 잡으려면 물총 · 새총이 좋아 🎯';
+  renderGear();
+  $('gearPanel').classList.remove('hidden');
+}
+function closeGear() { $('gearPanel').classList.add('hidden'); }
+const gearIsOpen = () => !$('gearPanel').classList.contains('hidden');
+function renderGear() {
+  const inv = state.inv;
+  $('gearList').innerHTML = GEAR.filter((G) => G.price > 0).map((G) => {
+    const owned = inv.gear.includes(G.id), on = inv.gearOn === G.id;
+    const btn = on ? '<button class="btn small ghost" disabled>들고 있음</button>'
+      : owned ? `<button class="btn small ghost" data-on="${G.id}">들기</button>`
+        : `<button class="btn small" data-buy="${G.id}"${inv.coins < G.price ? ' disabled' : ''}>🪙${G.price} 사기</button>`;
+    return `<div class="pet-card${on ? ' on' : ''}"><div class="pc-top"><span class="pc-ico" style="background:${G.kind === 'ranged' ? '#dcefff' : '#ffe6d6'}">${carve(G.icon)}</span><b>${G.name}</b><small>${G.kind === 'ranged' ? '🎯 원거리' : '⚔️ 근거리'}</small>${btn}</div>`
+      + `<div class="pc-sub">${G.desc} · 사거리 <b>${G.range}m</b> · 데미지 <b>${G.dmg[0]}~${G.dmg[1]}</b></div></div>`;
+  }).join('') + `<div class="pet-note">지금 코인 🪙${inv.coins}개 · 한 번 사면 계속 내 것이에요. 맨손은 ${GEAR_BY_ID.hand.range}m · ${GEAR_BY_ID.hand.dmg[0]}~${GEAR_BY_ID.hand.dmg[1]}<br>도깨비 체력 ${WAND.hp} · 가끔 💥 치명타(×${WAND.critMul})</div>`;
+}
+$('gearList').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-buy]'), o = e.target.closest('[data-on]');
+  if (b) { b.disabled = true; net.send({ t: 'gearBuy', id: b.dataset.buy }); }
+  if (o) net.send({ t: 'gearOn', id: o.dataset.on });
+});
+$('gearClose').onclick = closeGear;
+net.on('gearBought', (m) => {
+  const G = GEAR_BY_ID[m.id];
+  if (!G) return;
+  gearShopHere()?.booth.sold?.();
+  sound.gift?.();
+  const jong = ((G.name.charCodeAt(G.name.length - 1) - 0xac00) % 28) > 0;
+  UI.toast(`${G.icon} ${G.name}${jong ? '을' : '를'} 샀어요! 바로 들었어요 · 도깨비에게 ${G.kind === 'ranged' ? `${G.range}m 안에서 쏴요` : '가까이 가서 때려요'}`, 3600);
+  track('gear_buy', { gear: G.id, coins: G.price });
+});
+
+/** 지팡이에 담을 가루 (가방에서 고른 것). 없거나 다 썼으면 기본 불꽃 */
+function wandPowderIdx() {
+  if (!state.wandPowder) return -1;
+  const g = groupPowders(state.inv.powders).find((x) => x.key === state.wandPowder);
+  if (!g) { state.wandPowder = null; return -1; }
+  return g.idxs[0];
+}
+const WAND_FIRE = '#ff8a2a';
+/** 🎯 지팡이 조준 (v1.29): 누르고 있으면 에임이 나오고, 떼는 순간 에임이 가리키는 곳으로 쏜다.
+ *  PC 는 Q 를 누른 채 마우스로, 휴대폰은 🪄 버튼을 누른 채 밀어서 시점을 돌린다 */
+const aim = { on: false, x: 0, y: 0, pid: null };
+const aimEl = document.createElement('div');
+aimEl.id = 'aimCross'; aimEl.className = 'hidden'; aimEl.innerHTML = '<i></i><span></span>';
+$('hud').appendChild(aimEl);
+const mouse = { x: -1, y: -1 };
+if (!isTouch) addEventListener('pointermove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; if (aim.on) { aim.x = e.clientX; aim.y = e.clientY; updateAim(); } });
+const aimRay = new THREE.Raycaster(), aimNdc = new THREE.Vector2(), aimP = new THREE.Vector3();
+/** 조준선이 처음 닿는 물건(나무 · 집 · 사람)까지 거리. 풀잎(양면) · 빛 · 투명한 것은 지나간다 */
+function aimBlock(minT) {
+  const list = [];
+  (function walk(o) {
+    if (!o.visible || o === me.char.root) return;
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (o.isMesh && m && !m.transparent && m.side !== THREE.DoubleSide && m.side !== THREE.BackSide) list.push(o);
+    o.children.forEach(walk);
+  })(scene);
+  aimRay.near = minT; aimRay.far = minT + WAND.range + 2;
+  const h = aimRay.intersectObjects(list, false)[0];
+  aimRay.near = 0; aimRay.far = Infinity;
+  return h ? h.distance - 0.5 : Infinity;
+}
+/** 휴대폰 · 마우스가 없을 때 에임 자리: 화면 가운데, 캐릭터 이름표보다 위 */
+function aimHome() {
+  aimP.set(me.x, me.char.root.position.y + 2.5, me.z).project(camera);
+  return Math.max(innerHeight * 0.16, Math.min(innerHeight * 0.34, ((1 - aimP.y) / 2) * innerHeight - 34));
+}
+/** 화면의 한 점이 가리키는 곳 → 손에서 그곳까지 방향 · 거리 (땅에 닿는 곳, 하늘이면 닿을 수 있는 가장 먼 곳) */
+function aimShot(px, py) {
+  camera.updateMatrixWorld();
+  aimRay.setFromCamera(aimNdc.set((px / innerWidth) * 2 - 1, 1 - (py / innerHeight) * 2), camera);
+  const { origin: o, direction: d } = aimRay.ray;
+  const depth = Math.max(0.5, (me.x - o.x) * d.x + (1.2 - o.y) * d.y + (me.z - o.z) * d.z), wall = aimBlock(depth);
+  const gt = d.y < -0.01 ? (0.4 - o.y) / d.y : Infinity; // 🔥 화로를 겨눴으면 앞의 의자 · TV 는 지나간다
+  const near = gt < 90 && [...pits.values()].some((p) => Math.hypot(o.x + d.x * gt - p.pos.x, o.z + d.z * gt - p.pos.z) < 1.8);
+  for (let t = 0.5; t < 90; t += 0.2) {
+    aimP.copy(o).addScaledVector(d, t);
+    if (t >= wall && !near) break;
+    if (aimP.y <= world.heightAt(aimP.x, aimP.z) + 0.15) break;
+    const ax = aimP.x - me.x, ay = aimP.y - WAND_HAND_Y, az = aimP.z - me.z;
+    if (Math.hypot(ax, ay, az) > WAND.range && ax * d.x + ay * d.y + az * d.z > 0) break;
+  }
+  const dx = aimP.x - me.x, dy = aimP.y - WAND_HAND_Y, dz = aimP.z - me.z, flat = Math.hypot(dx, dz);
+  return { ry: flat > 0.05 ? Math.atan2(dx, dz) : me.ry, el: Math.atan2(dy, flat), reach: Math.hypot(flat, dy) };
+}
+/** 지팡이를 휘두를 수 있으면 true (아니면 까닭을 알려 준다) */
+function canCast() {
+  if (!me) return false;
+  if (state.inv.wands < 1) { UI.toast('🪄 마법 지팡이가 없어요 · 돌아다니는 도깨비를 잡으면 얻어요', 3000); return false; }
+  if (state.sitting || state.lounge) { UI.toast('일어서서 지팡이를 휘둘러 봐요 🪄 (앉아 있을 땐 숫자키 · 가루 칸으로 불에 뿌려요)', 2600); return false; }
+  if (state.ride != null) { UI.toast('열기구에서 내린 뒤에 휘둘러 봐요 🎈', 2000); return false; }
+  return true;
+}
+function startAim() {
+  if (aim.on || !canCast()) return false;
+  aim.on = true;
+  const inWin = !isTouch && mouse.x >= 0;
+  aim.x = inWin ? mouse.x : innerWidth / 2; aim.y = inWin ? mouse.y : aimHome();
+  setWandPick(false);
+  updateAim();
+  return true;
+}
+function endAim(fire) {
+  if (!aim.on) return;
+  aim.on = false; aim.pid = null;
+  aimEl.classList.add('hidden');
+  if (fire) castWand(aim.x, aim.y);
+}
+function updateAim() {
+  if (!aim.on) return;
+  if (!me || state.sitting || state.lounge || state.ride != null || UI.dialogOpen()) { endAim(false); return; }
+  const wi = wandPowderIdx(), p = wi >= 0 ? state.inv.powders[wi] : null;
+  aimEl.classList.remove('hidden');
+  aimEl.style.left = `${aim.x}px`; aimEl.style.top = `${aim.y}px`;
+  aimEl.style.setProperty('--aim', p?.color || WAND_FIRE);
+  const txt = p ? p.name : '기본 불꽃';
+  if (aimEl._t !== txt) { aimEl._t = txt; aimEl.lastChild.textContent = txt; }
+}
+function castWand(px, py) {
+  if (!canCast() || me.char.busy()) return;
+  const s = aimShot(px ?? innerWidth / 2, py ?? aimHome());
+  me.ry = s.ry;
+  const idx = wandPowderIdx();
+  net.send({ t: 'move', x: me.x, z: me.z, ry: s.ry, anim: 'idle' });
+  net.send({ t: 'cast', ...s, idx });
+  track('wand_cast', { powder: idx >= 0 ? state.inv.powders[idx].effect : 'none' });
+}
+// ✨ 지팡이에 담긴 가루: 늘 보이는 칩. 누르면 가루 목록이 열려 바로 고른다
+const wandChip = document.createElement('button');
+wandChip.id = 'wandChip'; wandChip.type = 'button'; wandChip.className = 'hidden'; wandChip.setAttribute('aria-label', '지팡이에 담을 가루 고르기');
+const wandPick = document.createElement('div');
+wandPick.id = 'wandPick'; wandPick.className = 'hidden';
+$('hud').append(wandChip, wandPick);
+const wandPowders = () => groupPowders(state.inv.powders).filter((g) => g.p.effect !== 'festival');
+function setWandPick(open) {
+  wandPick.classList.toggle('hidden', !open);
+  if (!open) return;
+  setBag(false);
+  const list = wandPowders();
+  wandPick.innerHTML = `<b class="wp-head">🪄 지팡이에 담을 가루</b><div class="wp-list">`
+    + `<button type="button" data-k="" class="${state.wandPowder ? '' : 'on'}"><span class="wp-ico">🔥</span><span>기본 불꽃</span></button>`
+    + list.map((g) => `<button type="button" data-k="${escHtml(g.key)}" class="${state.wandPowder === g.key ? 'on' : ''}">${powderIco(g.p)}<span>${escHtml(g.p.name)}</span>${g.idxs.length > 1 ? `<small>×${g.idxs.length}</small>` : ''}</button>`).join('')
+    + `</div>${list.length ? '' : '<p>담을 가루가 없어요 · 루미에게 받거나 공방에서 사요</p>'}`;
+}
+wandChip.addEventListener('click', (e) => { e.stopPropagation(); wandChip.blur(); setWandPick(wandPick.classList.contains('hidden')); });
+wandPick.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const b = e.target.closest('[data-k]');
+  if (b) { state.wandPowder = b.dataset.k || null; setWandPick(false); updateWandChip(); }
+});
+addEventListener('pointerdown', (e) => { if (!wandPick.classList.contains('hidden') && !e.target.closest?.('#wandPick, #wandChip')) setWandPick(false); });
+function updateWandChip() {
+  const show = !!me && state.inv.wands > 0 && !state.sitting && !state.lounge && state.ride == null && !UI.dialogOpen();
+  if (wandChip.classList.contains('hidden') === show) { wandChip.classList.toggle('hidden', !show); if (!show) setWandPick(false); }
+  if (!show) return;
+  const wi = wandPowderIdx(), p = wi >= 0 ? state.inv.powders[wi] : null, k = `${p ? state.wandPowder : ''}|${state.inv.wands}`;
+  if (wandChip._k === k) return;
+  wandChip._k = k;
+  wandChip.innerHTML = `${isTouch ? '' : `<span class="wc-w">🪄 ${state.inv.wands}</span>`}${p ? powderIco(p) : '<span class="wp-ico">🔥</span>'}${isTouch ? '' : `<span class="wc-n">${escHtml(p ? p.name : '기본 불꽃')}</span>`}`;
+}
+net.on('cast', (m) => {
+  if (m.zone !== state.zone) return;
+  const mine = m.id === state.myId;
+  const ch = mine ? me?.char : remotes.get(m.id)?.ch;
+  const color = m.powder?.color || WAND_FIRE;
+  const end = new THREE.Vector3(m.tx, m.ty ?? WAND.burstY, m.tz);
+  const fire = () => {
+    const from = ch ? ch.handWorldPos() : new THREE.Vector3(m.x, 1.4, m.z);
+    from.y += 0.25;
+    effects.bolt(from, end, color, 0.55);
+    sound.powder?.(volAt(end) * 0.5);
+    setTimeout(() => {
+      effects.burst(end.clone().setY(Math.max(3, end.y)), color, m.powder?.effect, camera.position.distanceTo(end)); // 땅을 쏴도 동그란 불꽃이 다 보이게 조금 위에서
+      if (m.lit) { const pit = pits.get(m.lit); if (pit) effects.ignite(pit.pos); if (mine) UI.toast('🔥 지팡이 불꽃으로 모닥불을 붙였어요!', 2400); }
+      if (m.powder) effects.play(m.powder.effect, new THREE.Vector3(m.tx, Math.max(0, end.y - 1.2), m.tz), m.powder.color);
+      if (!mine && me && Math.hypot(me.x - m.tx, me.z - m.tz) < 18) UI.toast(`🪄 ${m.name}님이 ${m.powder ? m.powder.name + '로 ' : ''}불꽃 마법을 쐈어요!`, 2200);
+    }, 550);
+  };
+  if (ch) ch.play('cast', { onImpact: fire }); else fire();
+});
+
 // ---------------------------------------------------------------- 🍢 먹기 버튼 (v1.25): 음식을 들었을 때만. 휴대폰은 행동 버튼 위, PC 는 오른쪽 아래 (F 키와 같다)
 const eatBtn = document.createElement('button');
 eatBtn.id = 'eatBtn'; eatBtn.className = 'hidden'; eatBtn.type = 'button';
@@ -2778,7 +3200,7 @@ function updateEatBtn(force = false) {
  *   (휴대폰 가로 화면의 채팅, 가방 창, 가게 앞 안내 줄, PC 앉았을 때 노래 · 시점 버튼, 좁은 PC 창의 가방 버튼 등과 겹치던 문제)
  *   자리 후보는 오른쪽 아래부터 위 · 왼쪽으로, 늘 앞선 자리부터 (가방 창 등이 닫히면 제자리로). 0.4초마다 다시 본다
  */
-const EAT_AVOID = 'button, .pill, #chatLog, #chat, input, #status, #topright, #mapPanel, #radar, #emotePanel, #bagPanel, #powders > *, #prompt, #exPanel, #dialog';
+const EAT_AVOID = 'button, .pill, #chatLog, #chat, input, #status, #topright, #mapPanel, #radar, #emotePanel, #bagPanel, #powders > *, #prompt, #exPanel, #gearPanel, #dialog';
 let eatSpot = -1, eatPlaceT = 0;
 function placeEatBtn(force = false) {
   const now = performance.now();
@@ -2863,18 +3285,98 @@ function doJump() {
   if (!canJump()) return;
   if (me.char.jump()) { net.send({ t: 'jump' }); track('jump'); }
 }
+let touchMode = 'ctx'; // 📱 큰 버튼: 'ctx' (상호작용) | 'attack' (사냥모드) | 'wave' (평소: 인사)
 function pressAction() {
   if (!me) return;
   if (UI.dialogOpen()) { UI.dialogNext(); return; }
+  if (touchMode === 'attack') { keys.add('Attack'); attack(); return; } // ⚔️ 꾹 누르면 계속
+  if (touchMode === 'wave') { doEmote('wave'); return; }
+  pressCtx();
+}
+/** 상호작용 (모바일 작은 버튼 · 큰 버튼의 ctx 모드). 할 일이 없으면 점프 */
+function pressCtx() {
+  if (!me) return;
+  if (UI.dialogOpen()) { UI.dialogNext(); return; }
   const it = findInteraction();
-  if (!it && canJump()) { doJump(); return; } // 모바일: 할 일이 없는 곳에서는 행동 버튼이 「점프」
-  keys.add('KeyE');
+  if (!it && canJump()) { doJump(); return; }
+  keys.add('Space');
   if (it?.type !== 'chop') interact(it);
 }
 const touch = isTouch ? new TouchControls({
   onActionDown: pressAction,
-  onActionUp: () => keys.delete('KeyE'),
+  onActionUp: () => { keys.delete('Space'); keys.delete('Attack'); },
 }) : null;
+// 📱 RPG 버튼 묶음 (v1.29): 큰 버튼(공격 · 행동) 둘레에 💬 상호작용 · 🦘 점프 · 🪄 지팡이, 오른쪽 위에 🎒 가방(장비 포함) · 🐾 펫
+const rpg = {};
+if (isTouch) {
+  const mk = (id, cls, html, label) => { const b = document.createElement('button'); b.id = id; b.type = 'button'; b.className = `rpg-btn ${cls} hidden`; b.innerHTML = html; b.setAttribute('aria-label', label); $('hud').appendChild(b); b.addEventListener('contextmenu', (e) => e.preventDefault()); return b; };
+  rpg.ctx = mk('rpgCtx', 'rpg-ctx', '<span class="r-ico"></span><span class="r-lab"></span>', '상호작용');
+  rpg.jump = mk('rpgJump', 'rpg-jump', '<span class="r-ico">🦘</span>', '점프');
+  rpg.cast = mk('rpgCast', 'rpg-cast', '<span class="r-ico">🪄</span><b class="r-n"></b><i class="r-dot"></i>', '지팡이 휘두르기');
+  rpg.ctx.addEventListener('pointerdown', (e) => { e.preventDefault(); rpg.ctx.setPointerCapture(e.pointerId); rpg.ctx.classList.add('press'); pressCtx(); });
+  for (const ev of ['pointerup', 'pointercancel']) rpg.ctx.addEventListener(ev, () => { rpg.ctx.classList.remove('press'); keys.delete('Space'); });
+  rpg.jump.addEventListener('pointerdown', (e) => { e.preventDefault(); doJump(); });
+  rpg.cast.addEventListener('pointerdown', (e) => { // 누르고 있으면 에임 · 밀면 시점이 돌고 · 떼면 발사
+    e.preventDefault();
+    if (!startAim()) return;
+    aim.pid = e.pointerId; aim.lx = e.clientX; aim.ly = e.clientY;
+    rpg.cast.setPointerCapture(e.pointerId); rpg.cast.classList.add('press');
+  });
+  rpg.cast.addEventListener('pointermove', (e) => {
+    if (!aim.on || e.pointerId !== aim.pid) return;
+    cam.yaw -= (e.clientX - aim.lx) * 0.007;
+    cam.pitch = Math.min(1.25, Math.max(PITCH_MIN, cam.pitch + (e.clientY - aim.ly) * 0.005));
+    aim.lx = e.clientX; aim.ly = e.clientY;
+  });
+  rpg.cast.addEventListener('pointerup', (e) => { rpg.cast.classList.remove('press'); if (e.pointerId === aim.pid) endAim(true); });
+  rpg.cast.addEventListener('pointercancel', () => { rpg.cast.classList.remove('press'); endAim(false); });
+}
+function updateRpgButtons(ctxAction, main) {
+  const standing = !!me && !state.sitting && !state.lounge && state.ride == null && !UI.dialogOpen();
+  const show = (b, on) => { if (b.classList.contains('hidden') === on) b.classList.toggle('hidden', !on); };
+  show(rpg.ctx, !!ctxAction);
+  if (ctxAction && rpg.ctx._k !== ctxAction.label) { rpg.ctx._k = ctxAction.label; rpg.ctx.querySelector('.r-ico').innerHTML = EMOJI_ICON[ctxAction.icon] ? icon(EMOJI_ICON[ctxAction.icon]) : ctxAction.icon; rpg.ctx.querySelector('.r-lab').textContent = ctxAction.label; }
+  show(rpg.jump, standing && canJump());
+  show(huntBtn, standing && !state.tent);
+  const n = state.inv.wands | 0;
+  const castOn = standing && n > 0 && !state.tent;
+  show(rpg.cast, castOn);
+  document.body.classList.toggle('has-cast', castOn); // 지팡이 버튼이 없으면 가루 고르기 버튼도 숨긴다
+  if (rpg.cast._n !== n) { rpg.cast._n = n; rpg.cast.querySelector('.r-n').textContent = n; }
+  const wi = wandPowderIdx(), dot = rpg.cast.querySelector('.r-dot');
+  dot.style.display = wi >= 0 ? 'block' : 'none'; if (wi >= 0) dot.style.background = state.inv.powders[wi].color;
+  document.body.classList.toggle('rpg-attack', touchMode === 'attack');
+  document.body.classList.toggle('arc-on', !state.sitting && !state.lounge && state.ride == null);
+  layoutArc(standing, castOn);
+}
+// 큰 버튼 둘레 아치 = 지금 하는 동작만 (점프 → 지팡이 → 먹기 → 상호작용). 가루 고르기는 지팡이에 붙은 작은 홈, 장작 추가는 남은 장작 옆(#fireBox)
+let arcKey = '';
+function layoutArc(standing, castOn) {
+  const on = (b) => !!b && !b.classList.contains('hidden');
+  const eat = $('eatBtn');
+  const list = standing ? [rpg.jump, castOn && rpg.cast, on(eat) && eat, on(rpg.ctx) && rpg.ctx].filter(Boolean) : [];
+  const chip = list.includes(rpg.cast) && on(wandChip);
+  const key = `${list.map((b) => b.id).join()}|${chip}`;
+  if (key === arcKey) return;
+  arcKey = key;
+  for (const b of [rpg.jump, rpg.cast, eat, rpg.ctx]) b?.classList.toggle('arc', list.includes(b));
+  const put = (b, a, r) => { b.style.setProperty('--ax', `${(-Math.cos(a) * r).toFixed(1)}px`); b.style.setProperty('--ay', `${(Math.sin(a) * r).toFixed(1)}px`); };
+  // 메이플M처럼: 점프는 늘 큰 버튼 오른쪽 위, 나머지 칸은 거기서 왼쪽으로 돌아 채운다. 크기 · 간격은 모두 같다
+  const r = 25, R = 42 + 9 + r, step = 2 * Math.asin((r + 4.5) / R);
+  list.forEach((b, i) => {
+    const a = 33 * Math.PI / 180 + i * step;
+    b.style.setProperty('--as', `${r * 2}px`);
+    put(b, a, R);
+    if (b === rpg.cast && chip) put(wandChip, a + 0.2, R + 30); // 지팡이 바깥쪽 가장자리에 물린다
+  });
+  wandChip.classList.toggle('socket', chip);
+}
+if (isTouch) { // 남은 장작 시간과 장작 추가를 한 덩어리로
+  const box = document.createElement('div');
+  box.id = 'fireBox';
+  $('bottom').append(box);
+  box.append($('fireTimer'), $('feedBtn'));
+}
 
 function actionFor(it) {
   if (UI.dialogOpen()) return { icon: '▶', label: '다음' };
@@ -2889,6 +3391,8 @@ function actionFor(it) {
   if (it.type === 'tentDoor') return tentCount(it.t) >= CFG.TENT_CAP ? null : { icon: '⛺', label: '들어가기' };
   if (it.type === 'tentExit') return { icon: '🚪', label: '나가기' };
   if (it.type === 'egg') return { icon: '✨', label: '줍기' };
+  if (it.type === 'sprite') { const G = gearOf(); return { icon: G.icon, label: G.kind === 'ranged' ? '쏘기' : G.id === 'hand' ? '톡!' : '때리기' }; }
+  if (it.type === 'gearshop') return { icon: '⚔️', label: '장비' };
   if (it.type === 'chair') return { icon: '🪑', label: '앉기' };
   if (it.type === 'lounge') return { icon: '🚶', label: '일어나기' };
   if (it.type === 'riding') return arena.b.at ? { icon: '🚶', label: '내리기' } : null;
@@ -3074,6 +3578,7 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (exIsOpen() && ['Escape', 'KeyE'].includes(e.code) && !e.repeat) { closeExchange(); return; }
+  if (gearIsOpen() && ['Escape', 'KeyE'].includes(e.code) && !e.repeat) { closeGear(); return; }
   if (shopIsOpen()) {
     if (['Escape', 'KeyE'].includes(e.code) && !e.repeat) closeShop();
     return;
@@ -3099,15 +3604,33 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyF' && !e.repeat && state.food) { doBite(); return; } // 🍢 음식을 들고 있으면 F = 한 입 (장작 넣기는 버튼으로)
   if (e.code === 'KeyF' && !e.repeat && feedPit()) { feedFire(); return; }
   if (e.code === 'KeyV' && !e.repeat) { if (state.sitting || state.lounge) setView(!view.fp); else UI.toast('모닥불 · 텐트 화로 · 벤치에 앉으면 1인칭 · 3인칭을 바꿀 수 있어요', 2000); return; }
-  if (e.code === 'KeyE' && !e.repeat) {
-    const it = findInteraction();
-    if (it?.type !== 'chop') interact(it);
+  // ⌨️ 메이플식 키 (v1.29): Space 상호작용 · Ctrl 공격 · Alt 점프 · Q 지팡이 · E 장비창 · I 가방
+  if (e.code === 'Space') { // 상호작용 (꾹 누르면 장작을 계속 팬다). 할 일이 없으면 점프
+    e.preventDefault();
+    if (!e.repeat) { const it = findInteraction(); if (!it) doJump(); else if (it.type !== 'chop') interact(it); }
+    return;
+  }
+  if (e.code === 'ControlLeft' || e.code === 'ControlRight') { e.preventDefault(); if (!e.repeat) { if (canJump() && !state.tent) setHunt(true); attack(); } return; } // ⚔️ 공격 (꾹 누르면 계속)
+  if (e.code === 'AltLeft' || e.code === 'AltRight') { e.preventDefault(); if (!e.repeat) doJump(); return; } // 🦘 점프
+  if (e.code === 'Escape' && aim.on) { endAim(false); return; }
+  if (e.code === 'Escape' && !wandPick.classList.contains('hidden')) { setWandPick(false); return; }
+  if (e.code === 'KeyQ' && !e.repeat) { startAim(); return; } // 🪄 누르고 있으면 조준, 떼면 발사
+  if (e.code === 'KeyR' && !e.repeat && !e.metaKey && !e.ctrlKey) { setHunt(!state.hunt); return; } // ⚔️ 사냥모드
+  if (e.code === 'KeyI' && !e.repeat && !state.sitting) { toggleBag('all'); return; } // 🎒 가방
+  if (e.code === 'KeyE' && !e.repeat && !state.sitting) { toggleBag('gear'); return; } // ⚔️ 장비창
+  if (/^Digit[1-9]$/.test(e.code) && !state.sitting && !state.lounge && state.ride == null && state.inv.wands > 0) { // 서 있을 때 숫자 = 지팡이에 담을 가루 (한 번 더 누르면 기본 불꽃)
+    const g = wandPowders()[Number(e.code.slice(5)) - 1];
+    if (g) { state.wandPowder = state.wandPowder === g.key ? null : g.key; updateWandChip(); }
+    return;
   }
   if (/^Digit[1-9]$/.test(e.code)) { const g = groupPowders(state.inv.powders)[Number(e.code.slice(5)) - 1]; if (g) throwPowder(g.idxs[0]); } // 숫자 = 가루 칸 순서 (같은 가루는 한 칸)
-  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) doJump(); } // 🦘 스페이스바 점프
 });
-addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => keys.clear());
+addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'KeyQ') endAim(true); if (e.key === 'Control') ctrlGuard(false); });
+// ⚔️ Ctrl 공격 중 Ctrl+W(탭 닫기) 같은 브라우저 단축키에 잘못 나가지 않게: Ctrl 을 누르고 있는 동안만 「나가시겠어요?」 확인
+const leaveGuard = (e) => { e.preventDefault(); e.returnValue = ''; };
+function ctrlGuard(on) { if (on) addEventListener('beforeunload', leaveGuard); else removeEventListener('beforeunload', leaveGuard); }
+addEventListener('keydown', (e) => { if (e.key === 'Control' && me && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '')) ctrlGuard(true); if (me && e.ctrlKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '') && ['KeyS', 'KeyD', 'KeyF', 'KeyP', 'KeyA'].includes(e.code)) e.preventDefault(); }, true);
+addEventListener('blur', () => { keys.clear(); endAim(false); });
 
 const canvas = renderer.domElement;
 let lastPX = 0, lastPY = 0;
@@ -3295,10 +3818,11 @@ function updateLocal(dt) {
       if (view.fp && !me.char.busy()) me.ry = lerpAngle(me.ry, cam.yaw + Math.PI, Math.min(1, dt * 8));
     }
     // 장작 패기 (E 꾹 누르기)
-    if (!blocked && keys.has('KeyE') && !me.char.busy()) {
+    if (!blocked && keys.has('Space') && !me.char.busy()) {
       const it = findInteraction();
       if (it?.type === 'chop') tryChop(it);
     }
+    if (!blocked && (keys.has('ControlLeft') || keys.has('ControlRight') || keys.has('Attack'))) attack(true); // ⚔️ 꾹 누르면 계속 공격 (장비 간격대로)
   }
 
   const r = me.char.root;
@@ -3617,7 +4141,13 @@ function updateNpc(dt) {
   keeper.update(dt);
   if (state.zone === 'arena' || state.ride != null) arenaKeeper.update(dt);
   { const X = exchange[state.zone] || exchange.camp; X.ch.update(dt); X.booth.update(dt); } // 💱 환전원 (지금 있는 곳만)
-  if (state.zone === 'camp') { petShop.ch.update(dt); petShop.booth.update(dt, me ? me.char.root.position : null); } // 🐾 포포 · 케이지 펫들
+  if (state.zone === 'camp') {
+    petShop.ch.update(dt);
+    const near = Math.hypot(camera.position.x - petShop.booth.group.position.x, camera.position.z - petShop.booth.group.position.z) < 60; // 멀면 펫은 쉬고 숨긴다
+    for (const p of petShop.booth.penPets) p.root.visible = near;
+    if (near) petShop.booth.update(dt, me ? me.char.root.position : null);
+  } // 🐾 포포 · 케이지 펫들
+  { const gs = gearShopHere(); if (gs) { gs.ch.update(dt); gs.booth.update(dt); } if (gearIsOpen() && me && (!gs || Math.hypot(me.x - gs.front.x, me.z - gs.front.z) > RANGE.npc + 3)) closeGear(); } // ⚔️ 장비 공방
   updatePets(dt);
   // 🕺 무대가 닫히면 (공연 30초 전) 무대 · 계단 위에 있던 나는 옆 통로로 내려온다
   if (me && state.zone === 'arena' && state.ride == null && !state.sitting && arenaFloor(me.x, me.z, stageOpen()) == null) {
@@ -3720,11 +4250,13 @@ function questText() {
   const inv = state.inv;
   const W = CFG.WOOD_PER_FIRE;
   if (state.sitting) {
+    if (isTouch) return ''; // 휴대폰: 앉아 쉬는 동안엔 안내를 비워 화면을 넓게
     const pit = pits.get(state.sitting.pit);
     if (pit.state === 'lit') return inv.powders.length ? '<b>불멍 중…</b> 숫자키로 마법 가루를 뿌려 보세요 ✨' : '<b>불멍 중…</b> 타닥타닥 🔥';
     return pit.state === 'stacked' ? '쌓인 장작에 <b>불을 붙이면</b> 따뜻해져요 🔥 (일어나서 E)' : `<b>쉬는 중…</b> 장작 ${W}개를 모아 오면 불을 피울 수 있어요 🪵`;
   }
   if (state.tent) {
+    if (isTouch) return `🏕️ ${state.tent.label} · ${tentCount(state.tent)}/${CFG.TENT_CAP}명`;
     const sp = pits.get(`f${state.tent.id}`);
     const tip = sp.state === 'lit' ? '타오르는 <b>화로</b> 둘레 소파에 앉아 쉬어요 🔥'
       : sp.state === 'stacked' ? '<b>화로</b>에 쌓인 장작에 불을 붙여요 🔥'
@@ -3732,7 +4264,7 @@ function questText() {
     return `🏕️ <b>${state.tent.label}</b> (${tentCount(state.tent)}/${CFG.TENT_CAP}명) · ${tip}`;
   }
   if (pitList.some((p) => p.owner === state.myId && p.state === 'stacked')) return '쌓아둔 장작에 <b>불을 붙여요</b> 🔥';
-  if (inv.quest?.done) return '루미의 부탁 완료! 길 건너 <b>루미</b>에게 선물을 받으러 가요 ✨';
+  if (inv.quest?.done) return isTouch ? '길 건너 <b>루미</b>에게 선물을 받으러 가요' : '루미의 부탁 완료! 길 건너 <b>루미</b>에게 선물을 받으러 가요 ✨';
   if (inv.wood >= CFG.MAX_WOOD) return `장작이 가득! <b>화로</b>에 쌓거나 북서쪽 <b>창고지기 보리</b>에게 맡겨요 📦`;
   if (inv.wood >= W) return '<b>글램핑장 앞 화로</b>에 장작을 쌓아요';
   if (!inv.powders.length) return '장작 패는 곳 길 건너 <b>루미</b>에게 가면 마법 가루를 그냥 줘요 ✨';
@@ -3746,7 +4278,7 @@ function lumiQuestLine() {
   if (!q || !q.met || state.sitting && !['sitSec', 'together', 'music'].includes(QUESTS[q.i].type)) return '';
   const def = QUESTS[q.i];
   const pct = Math.round((q.p / def.goal) * 100);
-  return `<div class="q-lumi${q.done ? ' done' : ''}">💜 루미의 부탁 <b>${def.title}</b> <span>${q.done ? '완료!' : questProgress(q)}</span><i style="--p:${pct}%"></i></div>`;
+  return `<div class="q-lumi${q.done ? ' done' : ''}">💜 <em>루미의 부탁 </em><b>${def.title}</b> <span>${q.done ? '완료!' : questProgress(q)}</span><i style="--p:${pct}%"></i></div>`;
 }
 
 function directionText(t) {
@@ -3767,26 +4299,34 @@ function updateHud() {
   if (document.body.classList.contains('seated') !== seated) document.body.classList.toggle('seated', seated);
   // 벤치 · 흔들의자(숲길 · 광장)에 앉았을 때: 시점 버튼을 보여 준다 (CSS body.lounging)
   if (document.body.classList.contains('lounging') !== !!state.lounge) document.body.classList.toggle('lounging', !!state.lounge);
-  const it = findInteraction();
+  const it0 = findInteraction(), at = !it0 && state.hunt && attackTarget();
+  const it = it0 || (at ? { type: 'sprite', e: at.e, d: at.d } : null); // 할 일이 없으면 공격할 도깨비 안내 (Ctrl)
   let [html, dim] = promptFor(it);
   if (isTouch && html) {
-    html = html.replace(/<kbd>E<\/kbd>\s*/g, '')
+    html = html.replace(/<kbd>(E|Space)<\/kbd>\s*/g, '')
       .replace(/<kbd>\d<\/kbd>(~<kbd>\d<\/kbd>)?\s*가루 뿌리기/, '아래 가루를 탭해서 뿌리기')
       .replace('(꾹 누르기)', '(버튼 꾹)');
   }
-  const action = actionFor(it) || (isTouch && !it && canJump() && !UI.dialogOpen() ? { icon: '🦘', label: '점프' } : null); // 모바일: 평소엔 점프 버튼
+  // 📱 모바일 RPG 버튼 (v1.29): 큰 버튼은 상호작용 → 없으면 인사. 사냥모드면 ⚔️ 공격 (상호작용은 옆 작은 버튼)
+  const ctxAction = actionFor(it0);
+  touchMode = !isTouch || !canJump() || UI.dialogOpen() ? 'ctx' : state.hunt && !state.tent ? 'attack' : ctxAction ? 'ctx' : 'wave';
+  const action = touchMode === 'attack' ? { icon: gearOf().id === 'hand' ? '⚔️' : gearOf().icon, label: '공격' }
+    : touchMode === 'wave' ? { icon: '✋', label: '인사' }
+    : ctxAction;
   // 모바일: 액션 버튼에 이미 표시되는 안내는 중복으로 띄우지 않는다
-  UI.setPrompt(UI.dialogOpen() || (isTouch && action && !dim) ? null : html, dim);
+  UI.setPrompt(UI.dialogOpen() || (isTouch && action && !dim && !(touchMode !== 'ctx' && it0 && !ctxAction)) ? null : html, dim);
   touch?.setAction(action);
-  const target = state.tent || state.zone === 'arena' || state.ride != null ? null : pickTarget({ me, inv: state.inv, sitting: state.sitting, pitList: pitList.filter((p) => !isArenaPit(p) && (!p.stove || p.owner === state.myId)), myId: state.myId, CFG }); // 텐트 안 · 아레나 · 열기구에서는 길 안내를 쉰다
+  updateWandChip(); updateAim();
+  if (isTouch) updateRpgButtons(touchMode === 'attack' ? ctxAction : null, action);
+  const target = state.tent || state.zone !== 'camp' || state.ride != null ? null : pickTarget({ me, inv: state.inv, sitting: state.sitting, pitList: pitList.filter((p) => !isArenaPit(p) && (!p.stove || p.owner === state.myId)), myId: state.myId, CFG }); // 텐트 안 · 아레나 · 열기구에서는 길 안내를 쉰다
   state.target = target;
   // 🎈 아레나 · 승강장 근처에서는 열기구가 올 때까지 남은 시간을 맨 위에
   const nearDock = state.zone === 'camp' && Math.hypot(me.x - BALLOON.camp.x, me.z - BALLOON.camp.z) < 18;
-  if (state.ride != null || nearDock) { // 열기구 안 · 광장 승강장 근처: 남은 시간
+  if (state.ride != null || nearDock) { // 열기구 안 · 승강장 근처: 남은 시간
     const [head, when] = arena.timeText(state.zone);
-    UI.setQuest(`<b>${state.ride != null ? `🎈 ${arena.b.at ? `${Math.ceil(arena.b.next)}초 뒤 출발` : '날아가는 중'}` : `${head} ${when}`}</b><br>${questText() + lumiQuestLine()}`);
-  } else if (state.zone === 'arena') UI.setQuest(arenaHint()); // 아레나: 짧은 안내만 (무대는 전광판 · 타임테이블로)
-  else UI.setQuest(questText() + lumiQuestLine() + directionText(target));
+    UI.setQuest(`<span class="q-main"><b>${state.ride != null ? `🎈 ${arena.b.at ? `${Math.ceil(arena.b.next)}초 뒤 출발` : '날아가는 중'}` : `${head} ${when}`}</b><br>${questText()}</span>${lumiQuestLine()}`);
+  } else if (state.zone === 'arena') UI.setQuest(`<span class="q-main">${arenaHint()}</span>`); // 아레나: 짧은 안내만 (무대는 전광판 · 타임테이블로)
+  else UI.setQuest(`<span class="q-main">${questText()}</span>${lumiQuestLine()}${directionText(target)}`);
   const pit = it?.pit;
   if (pit && pit.state === 'lit') {
     const rem = Math.ceil(pit.remaining(serverNow()) / 1000);
@@ -3968,6 +4508,7 @@ function frame(now = performance.now()) {
   updateRemotes(dt);
   updateNpc(dt);
   updateResidents(dt);
+  sprites.update(dt, { now: serverNow(), zone: state.zone, camera, me, hide: !!state.tent });
   updateCamera(dt, t);
   // 불꽃 입자 크기 기준: 텐트 안 3인칭은 화각을 넓혀서(84°) 그대로 두면 입자가 2배 넘게 커져 하얗게 뭉친다 → 실제 화각으로 맞춘다
   // (바깥은 지금 보이는 불 모양 그대로 둔다)
@@ -3985,9 +4526,10 @@ function frame(now = performance.now()) {
   updateTrail(dt);
   updatePlaceTags(dt);
   updateChairs(performance.now() / 1000);
+  yard.update(camera.position, me);
   gbStand.update(dt, me);
   board.update(dt, me);
-  lampPool.update(dt, focus, tentRoom.spots.length ? tentRoom.spots : lightSpots); // 텐트 안에서는 그 텐트의 조명 자리로
+  lampPool.update(dt, state.ride != null ? cam.target : focus, tentRoom.spots.length ? tentRoom.spots : lightSpots); // 텐트 안에서는 그 텐트의 조명 자리로
   effects.update(dt);
   glowFx.update(dt);
   softFx.update(dt);
@@ -4133,7 +4675,7 @@ function hideCamp(hide) {
 const campPits = pitList.filter((p) => !isArenaPit(p));
 
 // 디버그용
-window.__game = { scene, pits, state, effects, camera, net, cam, preview, monitors, tentRoom, THREE, renderer, composer, bloom, grade, remotes, arena, radio, music, pets: petMeshes, petShop, get me() { return me; } };
+window.__game = { scene, pits, state, effects, camera, net, cam, preview, monitors, tentRoom, THREE, renderer, composer, bloom, grade, remotes, arena, radio, music, pets: petMeshes, petShop, sprites, colliders, get me() { return me; } };
 
 // ---------------------------------------------------------------- 🏕️ 입장 직전 준비 (v1.26.4)
 // 서버 메시지 받기를 모두 걸어 둔 뒤라 여기서 기다려도 놓치는 메시지가 없다

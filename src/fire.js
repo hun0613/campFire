@@ -4,6 +4,9 @@ import { CFG, seatPos, seatsOf, TENT_WH, TENT_RH } from '../shared/config.js';
 import { create as createCampChair, FABRICS as CHAIR_FABRICS } from './elements/molecules/camp-chair.js';
 import { create as createFireRing } from './elements/molecules/fire-ring.js';
 import { create as createLogPile } from './elements/molecules/log-pile.js';
+import { bakeStatic } from './bake.js';
+
+const chairs = {}; // 천 색 → 합쳐 둔 캠핑 의자
 
 const VS = `
 uniform float uTime, uScale, uIntensity, uHeight, uSize, uRise, uSpread, uSpeed;
@@ -101,7 +104,7 @@ export class FirePit {
 
     if (this.stove) this.#buildStove(def, shared);
     // 돌 테두리 + 바닥 재 (요소: elements/molecules/fire-ring.js). 텐트 화로(그릇)에는 없다
-    if (!this.stove) g.add(createFireRing({ seed: 7 + [...def.id].reduce((h, c) => h * 31 + c.charCodeAt(0), 0) % 9973 }).group); // 화로마다 다른 고정 돌 배치
+    if (!this.stove) g.add(bakeStatic(createFireRing({ seed: 7 + [...def.id].reduce((h, c) => h * 31 + c.charCodeAt(0), 0) % 9973 }).group)); // 화로마다 다른 고정 돌 배치
 
     // 장작 (티피 형태, 요소: elements/molecules/log-pile.js). 타는 색은 이 재질로 update 에서 바꾼다
     this.logMat = toon('#8b5a33', { emissive: new THREE.Color('#ff4a10'), emissiveIntensity: 0 });
@@ -199,7 +202,7 @@ export class FirePit {
       body.add(wire);
     }
     body.add(hood, hoodRim, pipe, cap, capPost);
-    this.group.add(body);
+    this.group.add(bakeStatic(body));
     // 연기: 연통 끝에서 천천히 피어올라 흩어진다 (밖에서도 보인다)
     this.smoke = flamePoints(36, { size: 1.2, rise: 3.6, spread: 0.7, speed: 0.16, core: '#bdb6ad', tip: '#6f6a66', bright: 0.32 }, shared);
     this.smoke.position.y = PIPE_TOP + 0.1;
@@ -208,7 +211,9 @@ export class FirePit {
 
   /** 캠핑 의자 (요소: elements/molecules/camp-chair.js) — 자리마다 천 색이 다르다 */
   #chair(i) {
-    return createCampChair({ fabric: CHAIR_FABRICS[i % CHAIR_FABRICS.length] }).group;
+    const k = CHAIR_FABRICS[i % CHAIR_FABRICS.length];
+    chairs[k] ||= bakeStatic(createCampChair({ fabric: k }).group); // 천 색마다 한 번만 만들고 나눠 쓴다
+    return chairs[k].clone();
   }
 
   #stump() {

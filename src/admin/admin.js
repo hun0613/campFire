@@ -337,7 +337,7 @@ const statsState = { range: '7d', loaded: false, timer: null };
 const EVENT_LABEL = {
   game_join: '🏕️ 입장', wood_chop: '🪓 장작 패기', wood_store: '📦 장작 창고', fire_light: '🔥 불 붙이기', fire_sit: '🪵 모닥불 앉기', fire_stand: '🚶 일어나기',
   powder_use: '✨ 마법 가루', guestbook_write: '📖 방명록', music_play: '🎶 노래 틀기', view_toggle: '👁️ 시점 전환', stargaze: '🌌 하늘 보기', board_open: '📌 게시판 열기', quest_done: '💜 루미의 부탁', share: '💌 친구 초대',
-  shop_open: '✨ 루미 공방 열기', powder_buy: '🪙 가루 사기', coin_share_bonus: '🪙 공유 보너스', tent_enter: '🏕️ 텐트 들어가기', tent_sit: '🛋️ 텐트 소파', block: '🚫 차단', fire_feed: '🪵 장작 더 넣기', emote: '😊 감정 표현', trail_enter: '🌲 숲길 들어가기', trail_spot: '⭐ 숲길 쉼터', npc_talk: '🏡 주민과 이야기', gfx_set: '🖥️ 화질 고르기', gfx_auto: '🖥️ 자동 화질 낮춤', balloon_board: '🎈 열기구 타기', balloon_arrive: '🎈 열기구 도착', arena_timetable: '🎤 타임테이블 팻말', arena_booth: '🎤 무대 신청 부스', arena_apply: '🎤 무대 신청', festival_buy: '✦ 페스티벌 가루', jump: '🦘 점프', coin_exchange: '💱 장작 환전', food_buy: '🍢 음식 사기', food_eat: '😋 음식 다 먹기', exchange_open: '💱 환전 창 열기', festival_show: '✦ 페스티벌 쇼', push_subscribe: '🔔 알림 받기', report: '🚨 신고', pet_open: '🐾 펫 창 열기', pet_adopt: '🐾 펫 분양', pet_take: '🐾 펫 장작 받기', pet_pick: '🐾 데리고 다닐 펫', pet_level: '🐾 펫 레벨 업', pet_bell: '🐾 펫 알림', pet_hunt: '🪓 자동 장작 패기', push_join: '🔔 입장 때 알림 동의',
+  shop_open: '✨ 루미 공방 열기', powder_buy: '🪙 가루 사기', coin_share_bonus: '🪙 공유 보너스', tent_enter: '🏕️ 텐트 들어가기', tent_sit: '🛋️ 텐트 소파', block: '🚫 차단', fire_feed: '🪵 장작 더 넣기', emote: '😊 감정 표현', trail_enter: '🌊 호수 산책로 들어가기', trail_spot: '⭐ 산책로 쉼터', npc_talk: '🏡 주민과 이야기', gfx_set: '🖥️ 화질 고르기', gfx_auto: '🖥️ 자동 화질 낮춤', balloon_board: '🎈 열기구 타기', balloon_arrive: '🎈 열기구 도착', arena_timetable: '🎤 타임테이블 팻말', arena_booth: '🎤 무대 신청 부스', arena_apply: '🎤 무대 신청', festival_buy: '✦ 페스티벌 가루', jump: '🦘 점프', coin_exchange: '💱 장작 환전', food_buy: '🍢 음식 사기', food_eat: '😋 음식 다 먹기', exchange_open: '💱 환전 창 열기', festival_show: '✦ 페스티벌 쇼', push_subscribe: '🔔 알림 받기', report: '🚨 신고', pet_open: '🐾 펫 창 열기', pet_adopt: '🐾 펫 분양', pet_take: '🐾 펫 장작 받기', pet_pick: '🐾 데리고 다닐 펫', pet_level: '🐾 펫 레벨 업', pet_bell: '🐾 펫 알림', pet_hunt: '🪓 자동 장작 패기', push_join: '🔔 입장 때 알림 동의', sprite_catch: '🔥 불씨 도깨비 잡기', wand_cast: '🪄 지팡이 휘두르기', gear_open: '⚔️ 장비 공방 열기', gear_buy: '⚔️ 장비 사기', gear_equip: '⚔️ 장비 바꿔 들기', yard_enter: '🎪 부스 마당 들어가기',
 };
 const DEVICE_LABEL = { mobile: '📱 모바일', desktop: '💻 PC', tablet: '📟 태블릿' };
 const NVR_LABEL = { new: '🌱 처음 온 사람', returning: '🔁 다시 온 사람' };
@@ -554,8 +554,8 @@ function questSection(r) {
           ${mini(x.error ? [] : x.share, SHARE, x.error ? '–' : share.count ? '⏳ 데이터가 쌓이는 중이에요' : '아직 초대 링크를 보낸 사람이 없어요')}
           <p class="hint" style="margin:14px 0 0">😊 감정 표현 <b>${num(emo.count)}번</b> · ${num(emo.users)}명${help('캠퍼들이 어떤 감정 표현을 많이 썼는지예요. 맞춤 측정기준(emote)을 등록한 날부터 쌓여요.')}</p>
           ${mini(x.emotes || [], EMOTE_LABEL, x.emoteError ? '⏳ GA4에 방금 등록한 측정기준이라 하루쯤 지나면 보여요' : emo.count ? '⏳ 데이터가 쌓이는 중이에요' : '아직 감정 표현을 쓴 사람이 없어요')}
-          <p class="hint" style="margin:14px 0 0">🌲 숲길 <b>${num(trailIn.users)}명</b> 산책 · 쉼터 도착 ${num(spotEv.count)}번${help('숲길에 나간 사람 수와, 쉼터 · 들판마다 도착한 횟수 · 사람 수예요 (같은 접속에서는 곳마다 한 번만 세요). 막대가 긴 곳이 많이 들르는 곳이에요. 맞춤 측정기준(spot)을 등록한 날부터 쌓여요.')}</p>
-          ${mini(x.spots || [], SPOT_LABEL, x.spotError ? '⏳ GA4에 spot 측정기준을 등록하면 하루쯤 지나 보여요' : spotEv.count ? '⏳ 데이터가 쌓이는 중이에요' : '아직 숲길 쉼터에 도착한 사람이 없어요')}
+          <p class="hint" style="margin:14px 0 0">🌊 호수 산책로 <b>${num(trailIn.users)}명</b> 산책 · 쉼터 도착 ${num(spotEv.count)}번${help('호수 산책로에 나간 사람 수와, 쉼터 · 들판마다 도착한 횟수 · 사람 수예요 (같은 접속에서는 곳마다 한 번만 세요). 막대가 긴 곳이 많이 들르는 곳이에요. 맞춤 측정기준(spot)을 등록한 날부터 쌓여요.')}</p>
+          ${mini(x.spots || [], SPOT_LABEL, x.spotError ? '⏳ GA4에 spot 측정기준을 등록하면 하루쯤 지나 보여요' : spotEv.count ? '⏳ 데이터가 쌓이는 중이에요' : '아직 산책로 쉼터에 도착한 사람이 없어요')}
         </div>
       </div>
     </div>`;

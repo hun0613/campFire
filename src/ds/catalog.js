@@ -38,6 +38,7 @@ export const CATALOG = [
   { id: 'split-log', name: '쪼갠 장작', level: 'molecule', area: '3d', group: '불', where: 'src/woodcut.js makeHalf()', desc: '도끼로 쪼갠 반쪽 통나무 (그루터기 · 품 · 손). 게임에서는 도끼질할 때만 나와서 실험실은 견본을 놓아 보여 준다' },
   { id: 'lamp', name: '가로등', level: 'molecule', area: '3d', group: '불빛', where: 'src/world.js lamp()', desc: '큰길 · 텐트 진입로 가로등 (기둥 · 갓 · 전구 · 빛 웅덩이)' },
   { id: 'trail-lantern', name: '숲길 랜턴', level: 'molecule', area: '3d', group: '불빛', where: 'src/trail.js', desc: '숲길을 따라 놓인 랜턴' },
+  { id: 'float-lantern', name: '물 위의 종이 등', level: 'molecule', area: '3d', group: '불빛', where: 'src/trail.js', desc: '호수에 떠다니는 종이 등 (빛나는 재질, 실제 조명 없음)' },
   { id: 'string-lights', name: '광장 전구 줄', level: 'molecule', area: '3d', group: '불빛', tags: ['string-lights', 'bulb'], where: 'src/world.js', desc: '가운데 기둥에서 방사형으로 늘어진 전구 줄 (전구는 인스턴스)' },
   { id: 'firefly', name: '반딧불이', level: 'molecule', area: '3d', group: '불빛', theme: 'clear', where: 'src/world.js', desc: 'GPU 애니메이션 반딧불이 (맑은 밤에만)' },
   { id: 'flower-pot', name: '꽃 화분', level: 'molecule', area: '3d', group: '소품', where: 'src/world.js 광장 꾸미기', desc: '방명록 · 게시판 옆 꽃 화분' },

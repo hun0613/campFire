@@ -126,11 +126,21 @@
     <div id="selfEmote" class="self-emote" aria-hidden="true"></div>
 
     <!-- 🎒 가방: 서 있을 때는 가루 칸 대신 이 버튼으로 가진 가루를 본다 (앉으면 가루 칸이 다시 나온다) -->
-    <button id="bagBtn" class="bag-btn" title="내 가방" data-icon="bag"><b id="bagCount">0</b></button>
+    <button id="bagBtn" class="bag-btn" title="내 가방 (I)" data-icon="backpack"><b id="bagCount">0</b></button>
     <div id="bagPanel" class="bag-panel hidden">
-      <div class="bag-head"><span class="ico-chip" data-icon="bag"></span> 내 가방 <small id="bagSub"></small></div>
-      <div id="bagList" class="bag-list"></div>
-      <div class="bag-hint">모닥불에 앉으면 <span class="pc-only-inline">숫자키로</span><span class="touch-only-inline">가루를 눌러</span> 뿌릴 수 있어요 🔥</div>
+      <!-- v1.29 통합 가방: 코인 · 장작 · 지팡이 · 장비 · 가루를 한 칸씩 (칸을 누르면 아래에 쓰는 법) -->
+      <div class="bag-head"><span class="ico-chip" data-icon="backpack"></span> 내 가방 <small id="bagSub"></small></div>
+      <div class="ex-tabs bag-tabs" role="tablist"><button class="ex-tab on" data-bt="all" type="button">🎒 전체 <kbd class="pc-only-inline">I</kbd></button><button class="ex-tab" data-bt="gear" type="button">⚔️ 장비 <kbd class="pc-only-inline">E</kbd></button><button class="ex-tab" data-bt="use" type="button">🪄 소모품</button></div>
+      <div id="bagGrid" class="bag-grid"></div>
+      <div id="bagDetail" class="bag-detail"></div>
+    </div>
+
+    <!-- ⚔️ 장비 공방 (v1.29): 탕탕이에게 코인으로 장비 사기 -->
+    <div id="gearPanel" class="ex-panel pet-panel hidden" role="dialog" aria-label="장비 공방">
+      <div class="ex-head">⚔️ 탕탕이의 장비 공방</div>
+      <div class="ex-say" id="gearSay"></div>
+      <div id="gearList" class="pet-list"></div>
+      <div class="ex-btns"><button class="btn ghost" id="gearClose">닫기</button></div>
     </div>
 
     <!-- 🐾 마시멜로 펫 (v1.28): 내 펫 보기 · 모은 장작 받기 · 데리고 다닐 펫 고르기 (어디서나), 분양 (포포 앞에서) -->
@@ -188,20 +198,23 @@
         <div class="title small">캠핑 안내서 📖</div>
         <div class="touch-only touch-help">📱 <b>모바일</b> · 화면 <b>왼쪽 아래</b>에 엄지를 대고 밀면 이동(끝까지 밀면 달리기) · <b>나머지 화면</b>을 드래그하면 시점 회전, 두 손가락으로 줌 · 모닥불에 앉아 있을 때는 화면 어디를 쓸어도 시점만 돌아가요 · 오른쪽 아래 <b>버튼</b>으로 상호작용 · 가루는 <b>탭</b>해서 뿌리기 · 걸을 때는 오른쪽 위에 작은 레이더가 떠서 갈 곳을 화살표로 알려 줘요 · 친구 초대 · 화질 · 소리 · 도움말은 오른쪽 위 <b>☰ 메뉴</b>를 눌러 펼쳐요</div>
         <ol>
-          <li><b>동쪽 장작 패는 곳</b>에서 통나무 앞에 서서 <kbd>E</kbd> (꾹 누르면 계속 패요)</li>
+          <li><b>동쪽 장작 패는 곳</b>에서 통나무 앞에 서서 <kbd>Space</kbd> (꾹 누르면 계속 패요)</li>
           <li>장작 패는 곳 길 건너 <b>루미</b>에게 가면 장작 없이도 랜덤 <b>마법 가루</b>를 3개까지 채워 줘요. 루미의 <b>부탁</b>을 들어주면 <b>✦ 특별한 가루</b>를 받아요</li>
-          <li><b>글램핑장 앞 화로</b>에서 <kbd>E</kbd>로 장작을 쌓고, 한 번 더 <kbd>E</kbd>로 불을 붙여요</li>
-          <li>타오르는 불 앞에서 <kbd>E</kbd>로 앉아 불멍! <kbd>1</kbd>~<kbd>9</kbd> 로 가루를 뿌려요. 서 있을 때는 아래 <b><span class="ico-chip" data-icon="bag"></span> 가방</b>을 눌러 가진 가루를 볼 수 있어요. 장작이 없어도 빈 화로 의자에 앉아 쉴 수 있어요</li>
+          <li><b>글램핑장 앞 화로</b>에서 <kbd>Space</kbd>로 장작을 쌓고, 한 번 더 <kbd>Space</kbd>로 불을 붙여요</li>
+          <li>🎪 <b>부스 마당</b>: 큰길 동쪽 문 바로 밖에 <b>💱 환전소</b> · <b>⚔️ 장비 공방</b> · <b>🐾 펫 분양소</b>가 모여 있어요. 캠핑장 · 호수 · 아레나 곳곳을 떠다니는 <b>도깨비</b>(🔥 불씨 · 비 오면 💧 물방울 · 눈 오면 ❄️ 눈송이 · 크리스마스엔 🎅 산타)를 <span class="pc-only-inline"><kbd>Ctrl</kbd></span><span class="touch-only-inline">⚔️ 사냥모드를 켜고 빨간 공격 버튼</span>(꾹 누르면 계속)으로 공격해 체력 30을 다 깎으면 <b>🪄 마법 지팡이</b>를 줘요. 잡아도 3초 뒤 또 나와요. 부스 마당 탕탕이 · 아레나 뚝딱이의 <b>⚔️ 장비 공방</b>에서 뿅망치 · 꼬챙이(근거리) · 물총 · 새총(원거리)을 사요. 도깨비는 모닥불 자리로는 오지 않아요</li>
+          <li>🎒 <b>가방</b>(<span class="pc-only-inline"><kbd>I</kbd> · 장비 <kbd>E</kbd></span><span class="touch-only-inline">오른쪽 위 가방 버튼</span>)에서 코인 · 장작 · 지팡이 · 장비 · 가루를 봐요. 지팡이는 <span class="pc-only-inline"><kbd>Q</kbd>를 누른 채 마우스로 겨누고</span><span class="touch-only-inline">🪄 버튼을 누른 채 밀어서 겨누고</span>, 떼면 그곳으로 쏴요. 지팡이 옆 가루 칸에서 고른 가루 효과로 터지고, 장작만 쌓인 화로를 맞히면 불이 붙어요</li>
+          <li class="pc-only">⌨️ <b>키</b>: <kbd>WASD</kbd>/방향키 이동 · <kbd>Space</kbd> 상호작용(앉기 · 말 걸기 · 장작 패기, 할 일이 없으면 점프) · <kbd>R</kbd> 사냥모드 · <kbd>Ctrl</kbd> 공격 · <kbd>Alt</kbd> 점프 · <kbd>Q</kbd> 지팡이(누르면 조준, 떼면 발사) · <kbd>E</kbd> 장비창 · <kbd>I</kbd> 가방 · <kbd>F</kbd> 먹기 · 장작 넣기 · <kbd>P</kbd> 펫 · <kbd>T</kbd> 감정 · <kbd>M</kbd> 음악 · <kbd>V</kbd> 시점</li>
+          <li>타오르는 불 앞에서 <kbd>Space</kbd>로 앉아 불멍! <kbd>1</kbd>~<kbd>9</kbd> 로 가루를 뿌려요. 서 있을 때는 아래 <b><span class="ico-chip" data-icon="backpack"></span> 가방</b>을 눌러 가진 가루를 볼 수 있어요. 장작이 없어도 빈 화로 의자에 앉아 쉴 수 있어요</li>
           <li>앉은 채로 옆의 <b>💿 LP 플레이어</b>를 누르면(<kbd>M</kbd>) 곡을 검색해서 틀 수 있어요. 기타를 치며 옆 TV로 음악이 나오고, 같은 모닥불에 앉은 사람만 들려요</li>
           <li>장작은 10분 동안 타요. 타는 중에 <b>🪵 장작 더 넣기</b>(F)로 1개에 2분씩 늘릴 수 있어요 (10분 → 12분 → 14분…, 최대 2시간). 다 타면 음악도 멈춰요 🪓</li>
           <li>광장의 <b>📖 방명록</b>에서 한마디를 남기고, 다른 캠퍼들의 방명록도 구경할 수 있어요</li>
           <li>오른쪽 위 <b><span class="ico-chip" data-icon="mail"></span> 버튼</b>으로 친구에게 캠핑장 링크를 보낼 수 있어요. 하루 한 번 <b>🪙 코인 5개</b>를 더 받아요</li>
-          <li><b>🪙 코인</b>은 매일 밤 12시에 5개보다 적으면 5개로 채워져요. 더 모으려면 장작을 <b>💱 환전소</b>(캠핑장 광장 승강장 옆 동동이 · 아레나 도토리)에 가져가요 — <b>장작 5개 → 🪙1</b>. 장작이 급할 땐 거꾸로 <b>🪙1 → 장작 5개</b>도 돼요. 코인으로 루미의 <b>✦ 특별한 가루</b>(🪙3) · 아레나 <b>✦ 페스티벌 가루</b>(🪙5) · 푸드코트 <b>🍢 음식</b>(🪙2~4)을 사요</li>
-          <li><b>🐾 마시멜로 펫</b>: 큰길 서쪽 끝 <b>포포의 마시멜로 분양소</b>에서 코인으로 펫을 분양받아요 (말랑이 🪙15 · 딸기말랑 🪙40 · 초코말랑 🪙80 · 노릇말랑 🪙150). 펫은 내가 없어도 바구니가 찰 때까지 장작을 모으고(비쌀수록 바구니가 커요), 데리고 다니는 펫은 졸졸 따라다니며 장작을 팰 때 같이 패요. 레벨이 오를수록 장작을 빨리 모아요. 아래 <b>🐾 버튼</b>(<kbd>P</kbd>)에서 모은 장작을 받고, 바구니가 차면 알림도 받을 수 있어요</li>
+          <li><b>🪙 코인</b>은 매일 밤 12시에 5개보다 적으면 5개로 채워져요. 더 모으려면 장작을 <b>💱 환전소</b>(동쪽 문 밖 부스 마당 동동이 · 아레나 도토리)에 가져가요 — <b>장작 5개 → 🪙1</b>. 장작이 급할 땐 거꾸로 <b>🪙1 → 장작 5개</b>도 돼요. 코인으로 루미의 <b>✦ 특별한 가루</b>(🪙3) · 아레나 <b>✦ 페스티벌 가루</b>(🪙5) · 푸드코트 <b>🍢 음식</b>(🪙2~4)을 사요</li>
+          <li><b>🐾 마시멜로 펫</b>: 동쪽 문 밖 부스 마당 <b>포포의 마시멜로 분양소</b>에서 코인으로 펫을 분양받아요 (말랑이 🪙15 · 딸기말랑 🪙40 · 초코말랑 🪙80 · 노릇말랑 🪙150). 펫은 내가 없어도 바구니가 찰 때까지 장작을 모으고(비쌀수록 바구니가 커요), 데리고 다니는 펫은 졸졸 따라다니며 장작을 팰 때 같이 패요. 레벨이 오를수록 장작을 빨리 모아요. 아래 <b>🐾 버튼</b>(<kbd>P</kbd>)에서 모은 장작을 받고, 바구니가 차면 알림도 받을 수 있어요</li>
           <li><b>🏕️ 글램핑 텐트</b>는 문 앞에서 <b>들어가기</b>를 누르면 들어가요 (한 동에 5명까지, 문 위 ⛺ 표시가 지금 인원). 가운데 <b>화로</b>에 장작 5개를 넣어 불을 피우면 지붕 연통에서 연기가 올라가요. 둘레 소파에 앉으면 TV장 스피커로 노래도 틀 수 있어요. 나올 때는 문 앞에서 <b>🚪 나가기</b>. 텐트 안에서 한 말은 <b>텐트 안 사람에게만</b> 보여요. 채팅에서 이름을 누르면 그 캠퍼를 차단할 수 있어요</li>
           <li>캠핑장은 <b>서울 날씨</b>를 따라 바뀌어요. 비가 오면 <b>☔ 우중캠핑장</b>(모닥불 천막 · 우비 · 빗소리, 천막 아래선 토독토독), 눈이 오면 <b>❄️ 설산캠핑장</b>(쌓인 눈 · 패딩)이 돼요</li>
           <li>걸을 때는 3인칭, <b>모닥불에 앉으면 1인칭</b>으로 바뀌어요. 앉아 있을 때 오른쪽 아래 작은 <b><span class="ico-chip" data-icon="camera"></span> / <span class="ico-chip" data-icon="eye"></span> 버튼</b>(PC는 <kbd>V</kbd>)으로 바꿀 수 있어요</li>
-          <li><b>🌲 숲길</b>: 큰길 양 끝과 캠핑장 네 모서리의 나무 문으로 나가면 캠핑장을 한 바퀴 도는 산책로가 있어요. 돌아올 땐 갈림길의 「🔥 불멍존」 팻말을 따라와요. <b>🌉 개울 다리</b> · <b>🌙 호숫가</b> · <b>🌅 노을 지는 언덕</b>(고양이 옆 벤치에 앉아 노을을 봐요)에 들러 쉬고 (벤치는 <kbd>E</kbd>로 앉아요), <b>🍂 억새 · 댑싸리 들판</b> · <b>🌾 갈대밭</b> · <b>🌼 데이지 꽃밭</b> · <b>🌸 벚꽃길</b> · <b>💗 핑크뮬리 들판</b>을 지나 걸어요 (한 바퀴 걸어서 2분 남짓)</li>
+          <li><b>🌊 호수 산책로</b>: 북쪽 나무 문 두 곳으로 나가면 큰 호수를 한 바퀴 도는 길이 있어요 (걸어서 1분 남짓). <b>🌙 호숫가</b> 데크 끝 벤치에 앉으면 노을이 물에 비치고, <b>🌅 노을 지는 언덕</b>엔 고양이가 앉아 있어요 (벤치는 <kbd>Space</kbd>로 앉아요). <b>🌸 벚꽃길</b> · <b>🌼 데이지 꽃밭</b> · <b>💗 핑크뮬리 들판</b> · <b>🍂 억새 · 댑싸리 들판</b> · <b>🌾 갈대밭</b> · <b>🌉 개울 다리</b>를 지나요. 돌아올 땐 갈림길의 「불멍존 · 캠핑장」 팻말을 따라와요</li>
           <li><b>😊 감정 표현</b>: PC는 채팅창 옆 <span class="ico-chip" data-icon="smile"></span>(<kbd>T</kbd>), 휴대폰은 <span class="ico-chip" data-icon="chat"></span>를 열면 입력창 위에 나와요. 인사 · 좋아요 · 웃겨요 · 사랑해요 · 박수 · 놀라워요 · 슬퍼요 · 졸려요를 머리 위 이모지와 몸짓으로 보여 줘요</li>
           <li>화면이 버벅이면 오른쪽 위 <b><span class="ico-chip" data-icon="gfx"></span> 화질 버튼</b>을 눌러 보세요. <b>자동</b>(처음 설정)이면 느릴 때 알아서 한 단계씩 낮추고, <b>높음 · 보통 · 가벼움</b>을 직접 고를 수도 있어요</li>
           <li>화면을 위로 끌어 올리면 <b>밤하늘</b>을 올려다볼 수 있어요. 은하수와 별자리, 가끔 떨어지는 별똥별 🌠</li>
@@ -291,7 +304,7 @@
       <div id="shopShelf" class="shop-shelf"></div>
       <div id="shopBag" class="shop-bag"></div>
       <button id="shopShare" class="btn shop-share hidden" type="button" data-icon="mail">친구에게 알려 주고 오늘 코인 5 더 받기</button>
-      <div class="shop-note">코인은 매일 밤 12시에 5개까지 채워지고, 모은 코인은 그대로예요 · 💱 광장 승강장 옆 동동이에게 장작 5개를 주면 🪙1</div>
+      <div class="shop-note">코인은 매일 밤 12시에 5개까지 채워지고, 모은 코인은 그대로예요 · 💱 동쪽 문 밖 부스 마당 동동이에게 장작 5개를 주면 🪙1</div>
       <button class="btn ghost" id="shopClose">닫기</button>
     </div>
   </div>
@@ -322,12 +335,12 @@
       <div id="reportBox" class="hidden">
         <div class="store-say">어떤 일이 있었나요? 신고하면 이 캠퍼의 최근 채팅이 함께 운영자에게 전달되고, 이 캠퍼는 자동으로 차단돼요.</div>
         <div class="report-reasons" id="reportReasons">
-          <button type="button" data-r="욕설 · 비하">🤬 욕설 · 비하</button>
-          <button type="button" data-r="괴롭힘 · 위협">😣 괴롭힘 · 위협</button>
-          <button type="button" data-r="음란 · 폭력">🔞 음란 · 폭력</button>
-          <button type="button" data-r="광고 · 도배">📢 광고 · 도배</button>
-          <button type="button" data-r="개인정보 노출">🔒 개인정보 노출</button>
-          <button type="button" data-r="기타">💬 기타</button>
+          <button type="button" data-r="욕설 · 비하">욕설 · 비하</button>
+          <button type="button" data-r="괴롭힘 · 위협">괴롭힘 · 위협</button>
+          <button type="button" data-r="음란 · 폭력">음란 · 폭력</button>
+          <button type="button" data-r="광고 · 도배">광고 · 도배</button>
+          <button type="button" data-r="개인정보 노출">개인정보 노출</button>
+          <button type="button" data-r="기타">기타</button>
         </div>
         <textarea id="reportNote" class="report-note" maxlength="300" rows="2" placeholder="더 알려 줄 내용 (선택)"></textarea>
         <div id="reportErr" class="mm-err hidden"></div>

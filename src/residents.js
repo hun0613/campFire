@@ -272,7 +272,8 @@ export function createResidents(scene) {
         const p = residentPos(r, now);
         e.pos = p;
         // 멀리 있으면 몸짓을 쉰다 (휴대폰 부담 줄이기)
-        const far = camPos && (camPos.x - p.x) ** 2 + (camPos.z - p.z) ** 2 > 70 * 70;
+        const d2 = camPos ? (camPos.x - p.x) ** 2 + (camPos.z - p.z) ** 2 : 0, far = d2 > 70 * 70;
+        if (d2 > 95 * 95) { ch.root.visible = false; if (props.dog) props.dog.visible = props.leash.visible = false; } // 점처럼 보일 만큼 멀면 그리지 않는다
         if (r.walk || r.patrol) {
           ch.root.position.set(p.x, hillHeight(p.x, p.z), p.z);
           ch.setAnim(p.moving ? 'walk' : 'idle');

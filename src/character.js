@@ -65,7 +65,7 @@ const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // 고개 돌리기: 상체와 머리가 함께 돌아 정면에서 좌우 LOOK_MAX 까지 (머리 75% · 상체 25%)
 const JUMP_T = 0.62, JUMP_H = 0.85; // 점프 시간 · 높이(m)
 const EMOTE_ACTS = new Set(['wave', 'hop', 'laugh', 'love', 'clap', 'wow', 'sad', 'sleepy', 'dance']);
-const WORK_ACTS = new Set(['chop', 'place', 'gather', 'throw', 'light']); // 하던 일을 보는 동작
+const WORK_ACTS = new Set(['chop', 'place', 'gather', 'throw', 'light', 'bonk', 'shoot', 'cast']); // 하던 일을 보는 동작
 const LOOK_MAX = 1.4; // 약 80°
 const LOOK_SPEED = 13; // 고개가 보는 방향을 따라가는 빠르기 (클수록 재빠름)
 const LOOK_SWITCH = Math.PI - 0.4; // 바로 뒤(±180°) 근처에서는 고른 어깨를 유지하다가, 이만큼 넘어가면 반대쪽 어깨로
@@ -161,6 +161,26 @@ export class Character {
     this.axe.position.set(0, -0.31, 0);
     this.axe.visible = false;
     this.arms[1].add(this.axe);
+
+    // 🪄 마법 지팡이 (v1.29): 휘두를 때만 손에 든다 (손끝 앞으로 뻗는다)
+    this.wand = new THREE.Group();
+    const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.026, 0.42, 6), toon('#6b4226'));
+    stick.position.y = -0.17;
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.09, 6), toon('#3d2616'));
+    grip.position.y = 0.0;
+    const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffe08a').multiplyScalar(2.2) }));
+    star.position.y = -0.4;
+    this.wand.add(stick, grip, star);
+    this.wandStar = star;
+    this.wand.position.set(0, -0.33, 0.04);
+    this.wand.visible = false;
+    this.arms[1].add(this.wand);
+    // ⚔️ 장비 (v1.29): 도깨비를 칠 때만 손에 든다 (setWeapon 으로 모양을 바꾼다)
+    this.weapon = new THREE.Group();
+    this.weapon.position.set(0, -0.33, 0.03);
+    this.weapon.visible = false;
+    this.weaponId = null;
+    this.arms[1].add(this.weapon);
 
     // 기타 (연주할 때만 보임) — 무릎 위, 넥은 왼쪽 위로
     this.guitar = new THREE.Group();
@@ -372,12 +392,24 @@ export class Character {
 
   /** 'chop' | 'throw' | 'wave' 같은 단발 동작 */
   play(name, opts = {}) {
-    const dur = { chop: 0.62, throw: 0.55, wave: 1.2, light: 0.7, place: 1.0, gather: 0.6, hop: 0.9, laugh: 1.5, love: 1.6, clap: 1.4, wow: 1.0, sad: 2.0, sleepy: 2.2, dance: 45, eat: 1.6 }[name] || 0.5; // 🕺 춤: 걷거나 다른 감정을 누르면 멈춘다
+    const dur = { chop: 0.62, throw: 0.55, wave: 1.2, light: 0.7, place: 1.0, gather: 0.6, hop: 0.9, laugh: 1.5, love: 1.6, clap: 1.4, wow: 1.0, sad: 2.0, sleepy: 2.2, dance: 45, eat: 1.6, cast: 0.8, bonk: 0.42, shoot: 0.45 }[name] || 0.5; // 🕺 춤: 걷거나 다른 감정을 누르면 멈춘다
     this.action = { name, t: 0, dur, impact: opts.onImpact, done: opts.onDone, hit: false };
     if (name === 'chop') this.axe.visible = true;
+    if (name === 'cast') this.wand.visible = true;
+    if (name === 'bonk' || name === 'shoot') this.weapon.visible = this.weapon.children.length > 0;
   }
 
   setAnim(a) { this.anim = a; }
+
+  /** ⚔️ 손에 들 장비 모양 (맨손이면 비운다) */
+  setWeapon(id) {
+    if (this.weaponId === id) return;
+    this.weaponId = id;
+    this.weapon.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+    this.weapon.clear();
+    const m = makeWeapon(id);
+    if (m) this.weapon.add(m);
+  }
 
   /** 감정 표현: 머리 위 이모지 + 몸짓 (장작 패기처럼 일하는 중이면 이모지만) */
   emote(id, emoji) {
@@ -544,6 +576,22 @@ export class Character {
         aR = r;
         if (this.anim === 'sit') lean = 0.1;
         if (!A.hit && p >= 0.55) { A.hit = true; A.impact?.(); }
+      } else if (A.name === 'bonk') { // ⚔️ 근거리: 머리 위로 들었다가 콩! 내려치기
+        const r = p < 0.4 ? lerp(-0.3, -2.9, easeOut(p / 0.4)) : p < 0.62 ? lerp(-2.9, -0.9, easeIn((p - 0.4) / 0.22)) : lerp(-0.9, -0.5, (p - 0.62) / 0.38);
+        aR = r; zR = 0.1; lean = p > 0.45 && p < 0.8 ? 0.15 : 0.03;
+        if (!A.hit && p >= 0.6) { A.hit = true; A.impact?.(); }
+      } else if (A.name === 'shoot') { // ⚔️ 원거리: 팔을 앞으로 쭉 뻗어 겨누고 탕! (살짝 반동)
+        const up = p < 0.18 ? easeOut(p / 0.18) : p > 0.82 ? 1 - (p - 0.82) / 0.18 : 1;
+        const kick = p > 0.3 && p < 0.5 ? Math.sin(((p - 0.3) / 0.2) * Math.PI) * 0.25 : 0;
+        aR = lerp(0, -1.5, up) - kick; zR = 0.05; aL = lerp(0, -0.9, up); zL = -0.25 * up;
+        if (!A.hit && p >= 0.3) { A.hit = true; A.impact?.(); }
+      } else if (A.name === 'cast') { // 🪄 지팡이: 머리 위로 들었다가 앞으로 휙! (손끝이 날아갈 쪽을 가리킨다)
+        const r = p < 0.35 ? lerp(0, -2.7, easeOut(p / 0.35)) : p < 0.55 ? lerp(-2.7, -1.45, easeIn((p - 0.35) / 0.2)) : -1.45;
+        aR = r; zR = 0.12;
+        aL = p < 0.55 ? lerp(0, 0.35, p / 0.55) : 0.35;
+        lean = p > 0.4 && p < 0.8 ? 0.12 : 0.03;
+        this.wandStar.scale.setScalar(1 + Math.sin(p * Math.PI) * 0.8);
+        if (!A.hit && p >= 0.5) { A.hit = true; A.impact?.(); }
       } else if (A.name === 'eat') { // 🍢 한 입: 음식을 입으로 가져가 냠냠 두 번 → 내린다
         const up = p < 0.25 ? easeOut(p / 0.25) : p < 0.75 ? 1 : 1 - easeIn((p - 0.75) / 0.25);
         aR = lerp(-0.75, -1.25, up); zR = lerp(0.05, -0.4, up); // 손은 가슴 앞, 기울인 음식 끝이 입 앞에 오게
@@ -634,6 +682,8 @@ export class Character {
       if (p >= 1) {
         this.action = null;
         this.axe.visible = false;
+        this.wand.visible = false;
+        this.weapon.visible = false;
         this.handLog.visible = false;
         A.done?.();
       }
@@ -767,4 +817,31 @@ export class Character {
     this.root.removeFromParent();
     this.labelEl.remove();
   }
+}
+
+// ---------------------------------------------------------------- ⚔️ 장비 모양 (v1.29): 손 아래(-y)가 앞쪽, +z 가 위 (팔을 앞으로 뻗었을 때)
+function makeWeapon(id) {
+  const g = new THREE.Group();
+  const cyl = (r1, r2, h, c, seg = 8) => new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, seg), toon(c));
+  const box = (w, h, d, c) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), toon(c));
+  if (id === 'mallet') { // 🔨 뿅망치: 노란 손잡이 + 빨간 머리, 양 끝 노란 테
+    const h = cyl(0.025, 0.03, 0.42, '#ffd35a', 6); h.position.y = -0.18; g.add(h);
+    const head = cyl(0.09, 0.09, 0.26, '#e8483f', 12); head.rotation.x = Math.PI / 2; head.position.y = -0.42; g.add(head);
+    for (const z of [-0.13, 0.13]) { const cap = cyl(0.095, 0.095, 0.03, '#ffd35a', 12); cap.rotation.x = Math.PI / 2; cap.position.set(0, -0.42, z); g.add(cap); }
+  } else if (id === 'skewer') { // 🍡 마시멜로 꼬챙이: 긴 막대 끝에 마시멜로 둘
+    const st = cyl(0.014, 0.018, 0.85, '#a5733f', 5); st.position.y = -0.38; g.add(st);
+    for (const [y, c] of [[-0.62, '#fff6ea'], [-0.74, '#f6d3a8']]) { const mm = cyl(0.05, 0.05, 0.09, c, 10); mm.position.y = y; g.add(mm); }
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.06, 5), toon('#d9c7a0')); tip.position.y = -0.83; tip.rotation.x = Math.PI; g.add(tip);
+  } else if (id === 'water') { // 🔫 물총: 파란 몸통 · 노란 총구 · 위에 주황 물통
+    const body = box(0.08, 0.26, 0.11, '#3f9be8'); body.position.y = -0.1; g.add(body);
+    const muzzle = cyl(0.022, 0.026, 0.12, '#ffd35a', 8); muzzle.position.y = -0.28; g.add(muzzle);
+    const tank = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), toon('#ff9a3c')); tank.position.set(0, -0.08, 0.1); g.add(tank);
+    const grip = box(0.06, 0.06, 0.13, '#2f6fb0'); grip.position.set(0, 0.03, -0.05); g.add(grip);
+  } else if (id === 'sling') { // 🎯 솔방울 새총: Y자 나무 + 고무줄 + 솔방울
+    const h = cyl(0.022, 0.026, 0.16, '#8a5a34', 6); h.position.y = -0.05; g.add(h);
+    for (const sx of [-1, 1]) { const pr = cyl(0.018, 0.02, 0.16, '#8a5a34', 6); pr.position.set(sx * 0.05, -0.18, 0); pr.rotation.z = sx * 0.4; g.add(pr); }
+    const band = box(0.15, 0.012, 0.012, '#e8483f'); band.position.y = -0.25; g.add(band);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.07, 7), toon('#7a4a2c')); cone.position.set(0, -0.2, 0.03); g.add(cone);
+  } else return null;
+  return g;
 }

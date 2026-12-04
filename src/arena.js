@@ -185,7 +185,9 @@ export class Arena {
     this.balloons = Array.from({ length: BALLOON.fleet }, (_, k) => {
       const el = createBalloon({ stripes: BALLOON_LOOKS[k % BALLOON_LOOKS.length].stripes });
       scene.add(el.group);
-      return { el, b: balloonState(0, k), spin: k * 2.1, tilt: new THREE.Vector2() };
+      const spot = { pos: new THREE.Vector3(), color: el.light, intensity: 8, distance: 12 }; // 💡 바구니와 함께 움직이는 조명 자리 (색은 날씨 테마)
+      this.lightSpots.push(spot);
+      return { el, b: balloonState(0, k), spin: k * 2.1, tilt: new THREE.Vector2(), spot };
     });
     this.balloon = this.balloons[0].el; // (실험실 · 예전 코드 호환)
     this.route = buildSkyRoute(scene); // 🎈 하늘길 볼거리 (탔을 때만 보인다)
@@ -242,6 +244,7 @@ export class Arena {
     for (const t of this.xmasTrees || []) t.visible = xmas;
     this.food.setTheme(th);
     this.route.setTheme?.(th);
+    for (const { el } of this.balloons) el.setTheme(th.id); // 💡 열기구 조명
     this.stage.setTheme(th);
     this.decor.set(th.id); this.lamps.setTheme(th.id); this._style = th.id; this._info = '';
   }
@@ -393,6 +396,7 @@ export class Arena {
       const g = B.el.group;
       const bob = b.at ? 0 : Math.sin(t * 0.9 + k) * 0.25; // 공중에서 살짝 출렁
       g.position.set(b.x, b.y + (b.at ? 0.16 : 0) + bob, b.z);
+      B.spot.pos.set(g.position.x, g.position.y + 3, g.position.z);
       const h = 0.35;
       const a = balloonState(now - h * 1000, k), c = balloonState(now + h * 1000, k);
       p0.set(a.x, a.y, a.z); p1.set(b.x, b.y, b.z); p2.set(c.x, c.y, c.z);

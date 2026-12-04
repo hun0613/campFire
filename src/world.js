@@ -3,10 +3,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toon, glow, radialTexture, textTexture, mulberry32 } from './toon.js';
 import { createSky } from './sky.js';
 import { fingerpost, hangingSign } from './signs.js';
-import { CFG, TENTS, PITS, STUMPS, NPC, KEEPER, WOODYARD, BOUNDS, FENCE, GATES, SUNSET, TENT_WH, TENT_RH, EGG, PLAZA_BENCHES, BALLOON, STAGE_WALK, arenaFloor } from '../shared/config.js';
+import { CFG, TENTS, PITS, STUMPS, NPC, KEEPER, WOODYARD, BOUNDS, FENCE, GATES, SUNSET, TENT_WH, TENT_RH, EGG, PLAZA_BENCHES, BALLOON, STAGE_WALK, arenaFloor, inYard, SPRITES } from '../shared/config.js';
 import { buildTrail } from './trail.js';
 import { create as createBench } from './elements/molecules/bench.js';
 import { placeElement } from './elements/place.js';
+import { bakeStatic } from './bake.js';
 import { tag, tagAdds } from './ds/tag.js';
 
 const W = { minX: -60, maxX: 60, minZ: -42, maxZ: 42 };
@@ -229,7 +230,7 @@ export function buildWorld(scene, { lowSpec = false } = {}) {
   outer.receiveShadow = true;
   scene.add(outer);
 
-  // ---------- 🌲 숲길 (둘레길) · 쉼터
+  // ---------- 🌊 호수 산책로 · 쉼터
   T.set(null);
   const trail = buildTrail(scene, { addCol, updaters, lightSpots, lowSpec, placeEl, T });
 
@@ -477,6 +478,7 @@ export function buildWorld(scene, { lowSpec = false } = {}) {
     g.add(cooler);
 
     colliders.push({ x: t.x, z: t.z, r: TR + 0.25, tent: t }); // 텐트 벽: 문으로는 드나들 수 있게 main.js 에서 따로 처리
+    bakeStatic(g, [deck, wall, roof, tip, flag, door, spill, glass]);
     tents.set(t.id, { wall, roof, tip, flag, door, spill, glass, glassMat, group: g });
   }
 
@@ -539,7 +541,7 @@ export function buildWorld(scene, { lowSpec = false } = {}) {
       scene.add(pot, dirt);
       for (let i = 0; i < 7; i++) {
         const ang = i * 0.9 + px, rr = i === 0 ? 0 : 0.3;
-        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), toon(flowerCols[(i + Math.round(px)) % flowerCols.length], { emissive: new THREE.Color(flowerCols[i % flowerCols.length]), emissiveIntensity: 0.15 }));
+        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), toon(flowerCols[(i + Math.abs(Math.round(px))) % flowerCols.length], { emissive: new THREE.Color(flowerCols[i % flowerCols.length]), emissiveIntensity: 0.15 }));
         fl.position.set(px + Math.cos(ang) * rr, 0.66 + (i % 3) * 0.05, pz + Math.sin(ang) * rr);
         const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.22, 5), toon('#4f8f4a'));
         leaf.position.set(fl.position.x, 0.56, fl.position.z);
@@ -556,7 +558,7 @@ export function buildWorld(scene, { lowSpec = false } = {}) {
   post(WOODYARD.x - 8, WOODYARD.z + 1, [{ text: '장작 패는 곳', to: WOODYARD }, { text: '장작 창고', to: KEEPER }]);
   post(NPC.x - 6, NPC.z - 2.4, [{ text: '루미의 가루 공방', to: NPC }, { text: '장작 패는 곳', to: WOODYARD }]);
   post(KEEPER.x - 4.4, KEEPER.z + 2.0, [{ text: '장작 창고', to: KEEPER }]); // 오두막 서쪽 앞 (광장에서 오면 먼저 보인다)
-  hangingSign(scene, -8.5, 9.5, 0, { title: ['불멍', '캠핑장'], small: ['BULMEONG', 'CAMP'], lines: [{ text: '숲길 산책로', dir: 'l' }, { text: '장작 마당 · 루미', dir: 'r' }] });
+  hangingSign(scene, -8.5, 9.5, 0, { title: ['불멍', '캠핑장'], small: ['BULMEONG', 'CAMP'], lines: [{ text: '호수 산책로', dir: 'l' }, { text: '장작 마당 · 루미', dir: 'r' }] });
   addCol(-8.5, 9.5, 0.3);
 
   // ---------- 장작 창고 (장작 패는 곳 북서쪽). 앞이 트인 나무 오두막에 장작이 가득, 창고지기 보리가 앞에 선다
@@ -751,6 +753,8 @@ export function buildWorld(scene, { lowSpec = false } = {}) {
     const blocked = (x, z) => {
       if (isPath(x, z)) return true;
       if (trail.treeBlocked(x, z)) return true;
+      if (SPRITES.some((s) => s.zone === 'camp' && (s.x - x) ** 2 + (s.z - z) ** 2 < (s.r + 1.2) ** 2)) return true; // 도깨비가 떠다니는 자리
+      if (inYard(x, z, 3.5) || inYard(x, z - 11, 4) || inYard(x - 8, z, 4) || (inYard(x, z + 14, 1) && z < 4)) return true; // 🎪 부스 마당 · 도깨비 들판 (카메라가 나무에 묻히지 않게 넉넉히)
       for (const t of TENTS) if ((x - t.x) ** 2 + (z - t.z) ** 2 < (CFG.TENT_R + 2.8) ** 2) return true;
       for (const p of PITS) if ((x - p.x) ** 2 + (z - p.z) ** 2 < 5 ** 2) return true;
       if ((x - (WOODYARD.x + 6.5)) ** 2 + (z - (WOODYARD.z + 1)) ** 2 < 5 ** 2) return true;
@@ -762,8 +766,8 @@ export function buildWorld(scene, { lowSpec = false } = {}) {
     let tries = 0;
     while (all.length < 620 && tries++ < 40000) {
       // 맵 끝 울타리 너머까지 숲이 이어지게 (울타리 밖이 텅 비어 보이지 않게)
-      const x = (rand() * 2 - 1) * 128;
-      const z = (rand() * 2 - 1) * 112;
+      const x = -2 + (rand() * 2 - 1) * 122;
+      const z = -42 + (rand() * 2 - 1) * 124; // 북쪽 호수 너머까지 (v1.30)
       const inside = Math.abs(x) < FENCE.maxX + 1.5 && Math.abs(z) < FENCE.maxZ + 1.5;
       const ring = !inside;
       // 안쪽은 듬성듬성
@@ -1025,6 +1029,7 @@ export function buildWorld(scene, { lowSpec = false } = {}) {
     for (let i = bushes.length - 1; i >= 0; i--) {
       const b = bushes[i];
       if (Math.hypot(b.x - BALLOON.camp.x, b.z - BALLOON.camp.z) < 5.4) bushes.splice(i, 1);
+      else if (SPRITES.some((s) => s.zone === 'camp' && Math.hypot(b.x - s.x, b.z - s.z) < s.r + 0.8)) bushes.splice(i, 1); // 도깨비가 덤불에 파묻히지 않게
     }
     for (let i = 0; i < 40; i++) {
       const x = (rand() * 2 - 1) * 56, z = (rand() * 2 - 1) * 37;

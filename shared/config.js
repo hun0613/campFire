@@ -33,21 +33,41 @@ export function kstDay(now = Date.now()) {
 
 // 울타리 안 캠핑장 (텐트 · 광장 · 장작 마당). 울타리는 이 바깥 1m에 선다
 export const FENCE = { minX: -55, maxX: 55, minZ: -35, maxZ: 35 };
-// 걸어 다닐 수 있는 곳: 울타리 밖 숲길(둘레길)까지 (v1.19)
-export const BOUNDS = { minX: -92, maxX: 92, minZ: -80, maxZ: 70 };
+// 걸어 다닐 수 있는 곳: 북쪽 호수 산책로 · 동쪽 부스 마당까지 (v1.30). 남쪽 · 서쪽 바깥은 숲
+export const BOUNDS = { minX: -84, maxX: 80, minZ: -122, maxZ: 48 };
 
-// ---------------------------------------------------------------- 🌲 숲길 (둘레길)
-// 울타리 출입구: 큰길 양 끝(서쪽 · 동쪽) + 네 모서리 쪽(북서 · 북동 · 남서 · 남동, v1.19.1).
-// 북쪽 · 남쪽 울타리 가운데는 글램핑 텐트가 붙어 있어 텐트 줄 바깥 빈 곳에 낸다. half = 출입구 너비의 절반
-// inner: 캠핑장 안쪽으로 이어지는 흙길 [x, z 시작, z 끝] (큰길 · 장작 마당 · 루미 앞까지)
+// ---------------------------------------------------------------- 🌊 호수 산책로 (v1.30: 울타리를 빙 두르던 숲길 대신 북쪽 호수를 한 바퀴)
+// 울타리 출입구: 북서 · 북동(호수로 바로), 큰길 서쪽 끝(숲 오솔길 → 노을 언덕), 큰길 동쪽 끝(부스 마당). half = 출입구 너비의 절반
+// inner: 캠핑장 안쪽으로 이어지는 흙길 [x, z 시작, z 끝] (큰길 · 장작 마당까지)
 export const GATES = [
-  { id: 'west', x: FENCE.minX - 1, z: 0, axis: 'z', half: 2.4 },
-  { id: 'east', x: FENCE.maxX + 1, z: 0, axis: 'z', half: 2.4 },
-  { id: 'nw', x: -52, z: FENCE.minZ - 1, axis: 'x', half: 1.8, inner: [-52, FENCE.minZ - 1, -2] },
-  { id: 'ne', x: 46, z: FENCE.minZ - 1, axis: 'x', half: 1.8, inner: [46, FENCE.minZ - 1, -15] },
-  { id: 'sw', x: -52, z: FENCE.maxZ + 1, axis: 'x', half: 1.8, inner: [-52, 2, FENCE.maxZ + 1] },
-  { id: 'se', x: 46, z: FENCE.maxZ + 1, axis: 'x', half: 1.8, inner: [46, 14, FENCE.maxZ + 1] },
+  { id: 'west', x: FENCE.minX - 1, z: 0, axis: 'z', half: 2.4, icon: '🌲', name: '호수 오솔길' },
+  { id: 'east', x: FENCE.maxX + 1, z: 0, axis: 'z', half: 2.4, icon: '🎪', name: '부스 마당' },
+  { id: 'nw', x: -52, z: FENCE.minZ - 1, axis: 'x', half: 1.8, inner: [-52, FENCE.minZ - 1, -2], icon: '🌊', name: '호수 산책로' },
+  { id: 'ne', x: 46, z: FENCE.minZ - 1, axis: 'x', half: 1.8, inner: [46, FENCE.minZ - 1, -15], icon: '🌊', name: '호수 산책로' },
 ];
+// 호수: 타원을 살짝 일그러뜨린 물가. 물 · 산책로 · 충돌 · 지도가 모두 이 모양을 따른다 (a: 각도, 0 = 동쪽 · π/2 = 남쪽 캠핑장 쪽)
+export const LAKE = { x: -3, z: -79, rx: 44, rz: 19 };
+const lakeWave = (a) => 1 + 0.05 * Math.sin(2 * a + 0.6) + 0.045 * Math.sin(3 * a - 0.8);
+/** 물가에서 m 만큼 바깥(음수 = 물 쪽)의 점 [x, z] */
+export function lakeShore(a, m = 0) {
+  const at = (t) => [LAKE.x + Math.cos(t) * LAKE.rx * lakeWave(t), LAKE.z + Math.sin(t) * LAKE.rz * lakeWave(t)];
+  const [x, z] = at(a); if (!m) return [x, z];
+  const [x1, z1] = at(a - 0.01), [x2, z2] = at(a + 0.01), l = Math.hypot(x2 - x1, z2 - z1) || 1;
+  return [x + ((z2 - z1) / l) * m, z - ((x2 - x1) / l) * m];
+}
+/** (x, z)가 물 위인지 (m: 물가 바깥으로 이만큼 더, 어림) */
+export function inLake(x, z, m = 0) {
+  const a = Math.atan2((z - LAKE.z) / LAKE.rz, (x - LAKE.x) / LAKE.rx), w = lakeWave(a);
+  return ((x - LAKE.x) / (LAKE.rx * w + m)) ** 2 + ((z - LAKE.z) / (LAKE.rz * w + m)) ** 2 < 1;
+}
+/** 물가를 따라 같은 간격의 점 n개 (m: 물가에서 바깥으로) */
+export function lakeRing(n, m = 0) {
+  const fine = Array.from({ length: 720 }, (_, i) => lakeShore((i / 720) * Math.PI * 2, m)), acc = [0];
+  for (let i = 1; i <= 720; i++) acc.push(acc[i - 1] + Math.hypot(fine[i % 720][0] - fine[i - 1][0], fine[i % 720][1] - fine[i - 1][1]));
+  const out = []; let j = 0;
+  for (let k = 0; k < n; k++) { const t = (acc[720] * k) / n; while (acc[j + 1] < t) j++; const f = (t - acc[j]) / (acc[j + 1] - acc[j]), p = fine[j], q = fine[(j + 1) % 720]; out.push([+(p[0] + (q[0] - p[0]) * f).toFixed(2), +(p[1] + (q[1] - p[1]) * f).toFixed(2)]); }
+  return out;
+}
 /** 닫힌 Catmull-Rom 곡선 위 한 점 (u: 0 ~ 점 개수, 정수 = 그 점) */
 export function curveAt(pts, u) {
   const n = pts.length, i = Math.floor(((u % n) + n) % n), t = (((u % n) + n) % n) - i;
@@ -55,44 +75,38 @@ export function curveAt(pts, u) {
   const f = (a, b, c, d) => 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
   return [f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])];
 }
-// 울타리 밖을 한 바퀴 도는 흙길 (곡선으로 잇는 점, 시계 방향). 한 바퀴 약 510m, 걸어서 2분 남짓
+// 호수를 한 바퀴 도는 흙길: 물가에서 6m 떨어져 돈다. 점 24개 (0 = 동쪽 끝 다리 → 남쪽 캠핑장 쪽 → 서쪽 노을 언덕 → 북쪽). 한 바퀴 약 250m, 걸어서 1분 남짓
+const LOOP = lakeRing(24, 6);
+const on = (u) => curveAt(LOOP, u);
 export const TRAIL = {
   width: 2.6,
-  loop: [
-    [78.4, 2.3], [81.2, -13.8], [80.1, -27.6], [77.3, -41.4], [68.3, -55.2], [53.8, -62.7], [33.6, -65.5], [11.2, -63.2], [-11.2, -66.1], [-33.6, -63.2],
-    [-53.8, -63.8], [-69.4, -56.3], [-79.5, -41.4], [-82.3, -18.4], [-80.6, 4.6], [-81.8, 27.6], [-75, 48.3], [-56, 59.2], [-33.6, 56.9], [-11.2, 60.4],
-    [9, 57.5], [29.1, 60.4], [51.5, 57.5], [69.4, 48.3], [79, 29.9], [80.6, 13.8],
-  ],
-  // 출입구에서 둘레길까지 잇는 짧은 길
+  loop: LOOP,
+  // 출입구에서 산책로까지 잇는 짧은 길
   spurs: [
-    [[-53, 0], [-60, 0.4], [-70, 1.6], [-80.6, 4.6]],
-    [[53, 0], [60, 0.4], [70, 1.4], [78.4, 2.3]],
-    [[-52, -34], [-52.3, -44], [-53, -54], [-53.8, -63.8]],
-    [[46, -34], [47, -44], [49.5, -53.5], [53.8, -62.7]],
-    [[-52, 34], [-52.5, 43], [-54, 51.5], [-56, 59.2]],
-    [[46, 34], [47, 43], [49, 50.5], [51.5, 57.5]],
+    [[-52, -34], [-51.6, -42], [-49, -51], on(9.9)],
+    [[46, -34], [45.6, -42], [43.5, -51], on(2.15)],
+    [[-53, 0], [-60, -1.5], [-65.5, -12], [-66.5, -30], [-63, -47], on(10.9)], // 큰길 서쪽 끝 → 숲 오솔길 → 노을 언덕 쪽
+    [[53, 0], [60, 0.2], [66, -2.5], [70, -15], [67.5, -33], [59, -52], on(1.0)], // 큰길 동쪽 끝(부스 마당) → 숲 오솔길 → 개울 다리 쪽
   ],
 };
 // 쉼터: 가까이 오면 이름 팻말이 뜬다 (r 안에 들어오면 「도착」)
 export const SPOTS = [
-  { id: 'bridge', x: 80.1, z: -27.6, r: 8, icon: '🌉', name: '개울 다리' },
-  { id: 'lake', x: 65, z: -61, r: 10, icon: '🌙', name: '호숫가' },
+  { id: 'bridge', u: 0, r: 8, icon: '🌉', name: '개울 다리' },
+  { id: 'lake', u: 3.4, r: 9, icon: '🌙', name: '호숫가' },
   { id: 'hill', x: -68, z: -73, r: 11, icon: '🌅', name: '노을 지는 언덕' },
-  { id: 'kochia', u: 7.2, r: 12, icon: '🍂', name: '억새 · 댑싸리 들판' },
-  { id: 'reeds', u: 1.0, r: 10, icon: '🌾', name: '갈대밭' },
-  { id: 'daisy', u: 12.8, r: 12, icon: '🌼', name: '데이지 꽃밭' },
-  { id: 'cherry', u: 15.5, r: 12, icon: '🌸', name: '벚꽃길' },
-  { id: 'muhly', u: 19.2, r: 12, icon: '💗', name: '핑크뮬리 들판' },
+  { id: 'kochia', u: 18.2, r: 11, icon: '🍂', name: '억새 · 댑싸리 들판' },
+  { id: 'reeds', u: 21.6, r: 9, icon: '🌾', name: '갈대밭' },
+  { id: 'daisy', u: 8.6, r: 9, icon: '🌼', name: '데이지 꽃밭' },
+  { id: 'cherry', u: 5.8, r: 10, icon: '🌸', name: '벚꽃길' },
+  { id: 'muhly', u: 14.6, r: 11, icon: '💗', name: '핑크뮬리 들판' },
 ];
-// 숲길 구간별 풍경 (from ~ to: TRAIL.loop 점 번호. 길 양옆 띠에 심는다). 쉼터 · 출입구 · 호수 · 언덕 자리는 비워 둔다
+// 산책로 구간별 풍경 (from ~ to: TRAIL.loop 점 번호. 길 양옆 띠에 심는다). 호수 쪽은 물이 보이게 낮게 심고, 쉼터 · 출입구 · 물 · 언덕 자리는 비워 둔다
 export const ZONES = [
-  { kind: 'reed', from: 0.5, to: 1.5 },
-  { kind: 'kochia', from: 5.4, to: 9.1 }, // 억새 · 댑싸리 들판 + 밧줄 울타리
-  { kind: 'daisy', from: 11.7, to: 13.9 },
-  { kind: 'cherry', from: 14.4, to: 16.6 },
-  { kind: 'muhly', from: 16.8, to: 21.7 },
-  { kind: 'daisy', from: 22.0, to: 24.5 },
-  { kind: 'muhly', from: 24.7, to: 25.95 },
+  { kind: 'cherry', from: 4.2, to: 7.4 },
+  { kind: 'daisy', from: 7.7, to: 9.6 },
+  { kind: 'muhly', from: 12.6, to: 16.4 },
+  { kind: 'kochia', from: 16.7, to: 19.9 }, // 억새 · 댑싸리 들판 + 밧줄 울타리
+  { kind: 'reed', from: 20.5, to: 22.8 },
 ];
 /** 구간을 따라 촘촘한 점 */
 export function zonePath(z, step = 0.04) {
@@ -109,11 +123,20 @@ export const HILL_BENCH = { x: -68 - SUNSET.x * 0.4, z: -73 - SUNSET.z * 0.4, ry
 // 벤치 위 자리 (벤치 방향 기준 옆으로 o 만큼): 사람 두 자리 + 고양이 자리
 const benchSide = (b, o) => ({ x: b.x + Math.cos(b.ry) * o, z: b.z - Math.sin(b.ry) * o });
 export const HILL_CAT = benchSide(HILL_BENCH, 0.85);
-// 호숫가 데크 끝 벤치 (호수를 본다)
-export const LAKE_BENCH = (() => {
-  const sp = { x: 65, z: -61 }, ang = Math.atan2(-71 - sp.z, 70 - sp.x), len = 7.5;
-  return { x: sp.x + Math.cos(ang) * (len - 2.6), z: sp.z + Math.sin(ang) * (len - 2.6), y: 0.3, ry: Math.atan2(Math.cos(ang), Math.sin(ang)) };
+// 호숫가 데크: 산책로에서 호수로 내민 나무 데크. 노을 쪽(북서)으로 비스듬히 뻗어 끝 벤치에 앉으면 물에 비친 노을이 보인다
+export const LAKE_DECK = (() => {
+  const [x0, z0] = curveAt(LOOP, 3.4), ang = Math.atan2(SUNSET.z * 0.75 - 0.35, SUNSET.x * 0.75), len = 13.5;
+  const x = x0 + Math.cos(ang) * 1.6, z = z0 + Math.sin(ang) * 1.6; // 길 가장자리에서 시작
+  return { x: x + (Math.cos(ang) * len) / 2, z: z + (Math.sin(ang) * len) / 2, ang, len, w: 2.8, h: 0.3, x0: x, z0: z };
 })();
+const deckBench = (d, back) => ({ x: d.x + Math.cos(d.ang) * (d.len / 2 - back), z: d.z + Math.sin(d.ang) * (d.len / 2 - back), y: d.h, ry: Math.atan2(Math.cos(d.ang), Math.sin(d.ang)) });
+export const LAKE_BENCH = deckBench(LAKE_DECK, 1.9);
+// 산책로 벤치 4개: 길 옆 물가에서 호수를 본다
+export const SHORE_BENCHES = [1.55, 10.4, 12.2, 20.2].map((u) => {
+  const [x, z] = curveAt(LOOP, u), [x2, z2] = curveAt(LOOP, u + 0.01), l = Math.hypot(x2 - x, z2 - z);
+  const nx = -(z2 - z) / l, nz = (x2 - x) / l, s = (LAKE.x - x) * nx + (LAKE.z - z) * nz > 0 ? 1 : -1; // 호수 쪽
+  return { x: x + nx * s * 2.7, z: z + nz * s * 2.7, ry: Math.atan2(nx * s, nz * s) };
+});
 // 광장 벤치 4개 (가장자리 반지름 8.6, 가운데를 본다)
 export const PLAZA_BENCHES = [0.25, 0.75, 1.25, 1.75].map((k) => { const a = Math.PI * k, x = Math.cos(a) * 8.6, z = Math.sin(a) * 8.6; return { x, z, ry: Math.atan2(-x, -z) }; });
 // 앉아서 쉬는 자리 (모닥불 · 텐트 소파 말고). kind: hill(노을 지는 언덕 벤치, 지평선을 본다) | bench. 앉으면 늘 1인칭
@@ -121,13 +144,14 @@ const benchSeats = (b, id, offs = [-0.5, 0.5], kind = 'bench') => offs.map((o, i
 export const LOUNGE_SEATS = [
   ...benchSeats(HILL_BENCH, 'hill', [-0.85, 0.05], 'hill'), // 앉으면 노을 지는 지평선
   ...benchSeats(LAKE_BENCH, 'lake'),
+  ...SHORE_BENCHES.flatMap((b, i) => benchSeats(b, `shore${i}`)),
   ...PLAZA_BENCHES.flatMap((b, i) => benchSeats(b, `plaza${i}`)),
 ];
-// 억새 · 댑싸리 들판 너머 북쪽 숲 경계 밖 풍차 (노을 하늘에 실루엣으로)
-export const WINDMILL = { x: -12, z: -104 };
-export const LAKE = { x: 70, z: -71, rx: 10, rz: 6.5 };
-export const POND = { x: 69.5, z: -28, r: 3.4 };
-export const STREAM = [[72.5, -27.9], [80.1, -27.8], [88, -29.4], [100, -32.5], [116, -31]];
+// 호수 북쪽 숲 너머 풍차 (노을 하늘에 실루엣으로)
+export const WINDMILL = { x: -22, z: -146 };
+// 호수에서 흘러나온 개울이 다리 밑을 지나 작은 연못으로
+export const POND = { x: 61.5, z: -80, r: 3.4 };
+export const STREAM = [lakeShore(0, -2.5), on(0), [on(0)[0] + 5, on(0)[1] - 0.6], [POND.x - 2.4, POND.z + 0.3]];
 export const HILL = { x: -68, z: -73, r: 10, h: 2.4 };
 /** 언덕 높이 (그 밖은 0) */
 export function hillHeight(x, z) {
@@ -286,13 +310,18 @@ export const FOOD_SHOPS = [
   ...ARENA_FOOD.stalls.map((s) => ({ id: s.variant, kind: 'stall', buy: toWorldXZ(s, 0, 2.1) })),
   ...ARENA_FOOD.trucks.map((s) => ({ id: s.variant, kind: 'truck', buy: toWorldXZ(s, -0.7, 2.1) })),
 ];
-// 💱 환전 NPC (v1.25): 장작 5개 → 🪙1. 캠핑장 동동이(광장 승강장 옆) · 아레나 도토리(승강장 앞 흙길 오른쪽, 무대 신청 부스 맞은편)
+// 💱 환전 NPC (v1.25): 장작 5개 → 🪙1. 캠핑장 동동이(동쪽 문 밖 부스 마당) · 아레나 도토리(승강장 앞 흙길 오른쪽, 무대 신청 부스 맞은편)
 export const EXCHANGE = {
-  camp: { x: 27.2, z: 7.6, ry: -2.2, name: '동동이' },
+  camp: { x: 59.6, z: 9.5, ry: Math.PI / 2, name: '동동이' },
   arena: { x: 9, z: 352, ry: -Math.PI / 2 - 0.25, name: '도토리' },
 };
 /** (x, z)가 아레나 안인지 (조금 넉넉하게) */
 export const inArena = (x, z) => x > ARENA.bounds.minX - 20 && x < ARENA.bounds.maxX + 20 && z > ARENA.bounds.minZ - 30 && z < ARENA.bounds.maxZ + 20;
+// ---------------------------------------------------------------- 🎪 부스 마당 (v1.29): 동쪽 문 바로 밖. 환전소 · 장비 공방 · 펫 분양소가 마주 보고, 남쪽 들판엔 불씨 도깨비
+export const YARD = { minX: 57, maxX: 72.5, minZ: 3.5, maxZ: 43, meadowZ: 24, aisle: 64.5 };
+/** (x, z)가 부스 마당(들판 포함)인지 · 도깨비 들판인지 (m 만큼 넉넉하게) */
+export const inYard = (x, z, m = 0) => x > YARD.minX - m && x < YARD.maxX + m && z > YARD.minZ - m && z < YARD.maxZ + m;
+export const inMeadow = (x, z, m = 0) => inYard(x, z, m) && z > YARD.meadowZ - m;
 // 🎈 열기구: 두 대가 엇갈려 오가서 양쪽 승강장 모두 1분마다 출발한다 (서버 시각만으로 모두가 같은 자리를 본다)
 //   한 대: 0:00 캠핑장 출발 → 0:40 아레나 도착 · 20초 대기 → 1:00 아레나 출발 → 1:40 캠핑장 도착 · 20초 대기 → 2:00 다시 출발
 //   다른 한 대는 1분 늦게 (그래서 매분 정각에 캠핑장 · 아레나에서 한 대씩 떠난다. 하늘에서는 서로 비켜 지나간다)
@@ -477,8 +506,8 @@ export function petLevel(xp) {
 }
 /** 레벨 → 장작 1개 모으는 데 걸리는 시간 (ms) */
 export const petInterval = (lv) => Math.round(PET_BASE_MS * PET_SPEEDUP ** (Math.max(1, lv) - 1));
-// 펫분양소: 큰길 서쪽 끝 남쪽 잔디 (동쪽 끝 루미 공방의 맞은편 끝). 매대가 큰길(-z)을 보고, 포포는 매대 뒤(+z)에 선다. 매대 동쪽 옆엔 펫들이 뛰노는 케이지
-export const PET_SHOP = { x: -49.4, z: 8.6, ry: Math.PI, name: '포포' }; // v1.28: 매대 동쪽(+x)에 울타리 케이지
+// 펫분양소: 부스 마당 서쪽 줄. 매대가 마당 길(+x)을 보고, 포포는 매대 뒤에 선다
+export const PET_SHOP = { x: 59.6, z: 15.6, ry: Math.PI / 2, name: '포포' }; // v1.29: 부스 마당 서쪽 줄, 매대 남쪽(+z)에 울타리 케이지
 // 🪓 자동 장작 패기 (게임 중 스위치): 데리고 다니는 펫이 장작 마당 옆 작은 받침에서 혼자 팬다. 그동안은 이만큼 빨리 모은다
 export const PET_HUNT_SPEED = 3;
 // 장작 마당 둘레의 펫 장작터 (사람이 쓰는 그루터기 셋 · 창고 · 큰길을 피해서). face: 펫이 받침을 바라보는 방향
@@ -486,3 +515,162 @@ export const PET_HUNT_SPOTS = [180, 105, 75, -30, -60, -135].map((deg) => {
   const a = (deg * Math.PI) / 180, x = WOODYARD.x + Math.cos(a) * 5.8, z = WOODYARD.z - Math.sin(a) * 5.8;
   return { x: +x.toFixed(2), z: +z.toFixed(2), face: Math.atan2(WOODYARD.x - x, WOODYARD.z - z) + Math.PI };
 });
+
+// ---------------------------------------------------------------- 🪄 불씨 도깨비 · 마법 지팡이 (v1.29)
+// 불멍존 · 호수 산책로 · 부스 마당 · 아레나 어디에나 도깨비가 둥실둥실 돌아다닌다 (v1.31: 언제든 지팡이를 얻게). 모습은 날씨 테마를 따른다 (src/sprites.js). 톡톡 쳐서 체력을 다 깎으면 펑! 하고 마법 지팡이를 떨어뜨린다.
+// 지팡이는 한 번 쓰면 사라지는 소모품: 휘두르면 바라보는 쪽으로 불꽃이 날아가 공중에서 터진다 (가루를 고르면 그 가루 색 · 효과로).
+// 날아가는 길에 장작만 쌓인 모닥불이 있으면 그 불을 붙인다 → 불 붙이기 전에도 가루를 쓸 수 있다
+export const WAND = {
+  max: 30,          // 들고 다닐 수 있는 지팡이 수
+  hp: 30,           // 도깨비 체력 (누가 치든 함께 깎이고, 마지막에 친 사람이 지팡이를 얻는다). 맨손이면 3~4번
+  crit: 0.15,       // 치명타 확률 (데미지 × 1.8)
+  critMul: 1.8,
+  heal: 10_000,     // 이만큼 아무도 안 치면 톡 횟수가 다시 찬다 (ms)
+  respawn: 3_000,   // 잡힌 도깨비가 다시 뿅 나오기까지 (ms): 잡아도 사라지지 않고 금방 새 도깨비가 생긴다
+  range: 18,        // 조준해서 쏠 수 있는 가장 먼 거리 (m)
+  fly: 12,          // 불꽃이 날아가는 거리 (m, 시야 방향으로. 땅에 닿으면 거기서 터진다)
+  burstY: 3.2,      // 공중에서 터지는 높이 (m)
+  lightW: 2.2,      // 날아가는 길에서 이만큼 안쪽의 장작 더미에 불이 붙는다 (m)
+  cooldown: 1200,   // 연달아 휘두르는 간격 (ms)
+};
+// 도깨비들: 집(home) 둘레를 반지름 r 안에서 저마다 다른 리듬으로 떠다닌다 (서버 · 화면이 같은 시각이면 같은 자리)
+export const SPRITES = [
+  // 🎪 부스 마당 남쪽 들판 8마리
+  { id: 'c0', zone: 'camp', x: 61.5, z: 27, r: 2.6 },
+  { id: 'c1', zone: 'camp', x: 66, z: 27.5, r: 2.8 },
+  { id: 'c2', zone: 'camp', x: 70, z: 31, r: 2.2 },
+  { id: 'c3', zone: 'camp', x: 62.5, z: 32.5, r: 3 },
+  { id: 'c4', zone: 'camp', x: 67, z: 35, r: 2.6 },
+  { id: 'c5', zone: 'camp', x: 60, z: 38, r: 2.4 },
+  { id: 'c6', zone: 'camp', x: 64.8, z: 39.6, r: 2.4 },
+  { id: 'c7', zone: 'camp', x: 69.5, z: 39.5, r: 2 },
+  // 🏕️ 불멍존(울타리 안) 26마리: 모닥불 · 텐트 · 벤치 · 주민 · 가게에서 떨어진 잔디에만 (앉아 쉬는 자리로는 오지 않는다)
+  { id: 'f0', zone: 'camp', x: -30.1, z: -0.3, r: 1.9 },
+  { id: 'f1', zone: 'camp', x: 34.6, z: 11.3, r: 1.7 },
+  { id: 'f2', zone: 'camp', x: -20.6, z: 5.5, r: 2 },
+  { id: 'f3', zone: 'camp', x: -40.5, z: -7, r: 1.8 },
+  { id: 'f4', zone: 'camp', x: 21, z: 20, r: 1.4 },
+  { id: 'f5', zone: 'camp', x: 24.2, z: -12.7, r: 1.7 },
+  { id: 'f6', zone: 'camp', x: 49.5, z: 24.9, r: 1.7 },
+  { id: 'f7', zone: 'camp', x: -15, z: -8.5, r: 2.2 },
+  { id: 'f8', zone: 'camp', x: -50.9, z: 4.8, r: 1.6 },
+  { id: 'f9', zone: 'camp', x: 13.7, z: -5.2, r: 1.6 },
+  { id: 'f10', zone: 'camp', x: -51.3, z: -14.3, r: 1.4 },
+  { id: 'f11', zone: 'camp', x: -39.8, z: 6.3, r: 2.1 },
+  { id: 'f12', zone: 'camp', x: 51.5, z: -13, r: 2.2 },
+  { id: 'f13', zone: 'camp', x: 36.5, z: -29.1, r: 1.7 },
+  { id: 'f14', zone: 'camp', x: 48, z: -29.6, r: 1.9 },
+  { id: 'f15', zone: 'camp', x: 6.3, z: -16.5, r: 1.5 },
+  { id: 'f16', zone: 'camp', x: -35.2, z: -17.4, r: 1.9 },
+  { id: 'f17', zone: 'camp', x: 50.3, z: 12.6, r: 1.4 },
+  { id: 'f18', zone: 'camp', x: -31.1, z: 12.6, r: 1.5 },
+  { id: 'f19', zone: 'camp', x: 20, z: -22.5, r: 1.4 },
+  { id: 'f20', zone: 'camp', x: 39.1, z: 31.3, r: 1.8 },
+  { id: 'f21', zone: 'camp', x: 11.2, z: 5.7, r: 1.9 },
+  { id: 'f22', zone: 'camp', x: 41, z: -0.1, r: 1.8 },
+  { id: 'f23', zone: 'camp', x: -6.1, z: 9.2, r: 1.4 },
+  { id: 'f24', zone: 'camp', x: -5.6, z: -21.4, r: 1.5 },
+  { id: 'f25', zone: 'camp', x: -51.8, z: 17.1, r: 2.1 },
+  // 🌊 호수 산책로 26마리 · 숲 오솔길 8마리
+  { id: 't0', zone: 'camp', x: -31.6, z: -59.5, r: 2.2 },
+  { id: 't1', zone: 'camp', x: -48, z: -93.9, r: 1.6 },
+  { id: 't2', zone: 'camp', x: 15.9, z: -53.8, r: 2.1 },
+  { id: 't3', zone: 'camp', x: -3, z: -101.3, r: 2 },
+  { id: 't4', zone: 'camp', x: 43, z: -87.5, r: 1.9 },
+  { id: 't5', zone: 'camp', x: -9.6, z: -56.4, r: 1.8 },
+  { id: 't6', zone: 'camp', x: -47.6, z: -64.5, r: 1.8 },
+  { id: 't7', zone: 'camp', x: 48.9, z: -67.6, r: 1.5 },
+  { id: 't8', zone: 'camp', x: 33.2, z: -58.8, r: 2.2 },
+  { id: 't9', zone: 'camp', x: -56.7, z: -78.8, r: 1.9 },
+  { id: 't10', zone: 'camp', x: 1.3, z: -53.9, r: 2 },
+  { id: 't11', zone: 'camp', x: -14.8, z: -102.6, r: 1.8 },
+  { id: 't12', zone: 'camp', x: -33.4, z: -98.3, r: 1.6 },
+  { id: 't13', zone: 'camp', x: 30.9, z: -96, r: 1.7 },
+  { id: 't14', zone: 'camp', x: 8.3, z: -103.6, r: 1.8 },
+  { id: 't15', zone: 'camp', x: 50.2, z: -77.3, r: 1.8 },
+  { id: 't16', zone: 'camp', x: 21.4, z: -101.9, r: 1.6 },
+  { id: 't17', zone: 'camp', x: -21.6, z: -55.7, r: 2 },
+  { id: 't18', zone: 'camp', x: -25.2, z: -103.6, r: 1.8 },
+  { id: 't19', zone: 'camp', x: 22.6, z: -57.7, r: 1.7 },
+  { id: 't20', zone: 'camp', x: -54.8, z: -87.9, r: 1.8 },
+  { id: 't21', zone: 'camp', x: -54.8, z: -69.7, r: 2 },
+  { id: 't22', zone: 'camp', x: -39.8, z: -60.7, r: 1.6 },
+  { id: 't23', zone: 'camp', x: 40.9, z: -62.2, r: 1.8 },
+  { id: 't24', zone: 'camp', x: -39, z: -94.2, r: 1.7 },
+  { id: 't25', zone: 'camp', x: 6.4, z: -53.8, r: 2.2 },
+  { id: 't26', zone: 'camp', x: 70, z: -15.7, r: 1.7 },
+  { id: 't27', zone: 'camp', x: -63.6, z: -34.4, r: 1.9 },
+  { id: 't28', zone: 'camp', x: -66.9, z: -22.3, r: 2.1 },
+  { id: 't29', zone: 'camp', x: 66.1, z: -35.4, r: 2.1 },
+  { id: 't30', zone: 'camp', x: 44.5, z: -43.8, r: 1.6 },
+  { id: 't31', zone: 'camp', x: -62.6, z: -1.2, r: 1.9 },
+  { id: 't32', zone: 'camp', x: 61.4, z: -2, r: 1.8 },
+  { id: 't33', zone: 'camp', x: -48.8, z: -45.2, r: 1.7 },
+  // 🎤 불멍 아레나 27마리: 객석 통로 · 뒤쪽 마당 · 푸드코트 날개
+  { id: 'a0', zone: 'arena', x: -53.7, z: 366.4, r: 2.2 },
+  { id: 'a1', zone: 'arena', x: -36.5, z: 357.6, r: 1.3 },
+  { id: 'a2', zone: 'arena', x: -52.6, z: 325.7, r: 1.6 },
+  { id: 'a3', zone: 'arena', x: -25.7, z: 364.6, r: 2.3 },
+  { id: 'a4', zone: 'arena', x: -29.6, z: 338.6, r: 2.2 },
+  { id: 'a5', zone: 'arena', x: -37.8, z: 331.8, r: 2.1 },
+  { id: 'a6', zone: 'arena', x: 38.9, z: 350.6, r: 1.3 },
+  { id: 'a7', zone: 'arena', x: 11.2, z: 366.8, r: 2.3 },
+  { id: 'a8', zone: 'arena', x: -5.4, z: 308.5, r: 1 },
+  { id: 'a10', zone: 'arena', x: 18.5, z: 347.5, r: 2.2 },
+  { id: 'a11', zone: 'arena', x: 36.2, z: 319.7, r: 1.8 },
+  { id: 'a12', zone: 'arena', x: -47.2, z: 353.8, r: 1.2 },
+  { id: 'a13', zone: 'arena', x: 41.1, z: 337.9, r: 1.9 },
+  { id: 'a14', zone: 'arena', x: -6.3, z: 347, r: 1.9 },
+  { id: 'a15', zone: 'arena', x: 49, z: 312.1, r: 2.3 },
+  { id: 'a16', zone: 'arena', x: -8.9, z: 364.1, r: 1.4 },
+  { id: 'a17', zone: 'arena', x: 37.9, z: 308, r: 2.2 },
+  { id: 'a18', zone: 'arena', x: 2.1, z: 331.8, r: 1.7 },
+  { id: 'a19', zone: 'arena', x: -16.6, z: 343.8, r: 1.8 },
+  { id: 'a20', zone: 'arena', x: 22.6, z: 366.3, r: 1.9 },
+  { id: 'a21', zone: 'arena', x: 51.8, z: 325.5, r: 1.6 },
+  { id: 'a22', zone: 'arena', x: -21.2, z: 307.3, r: 1.4 },
+  { id: 'a23', zone: 'arena', x: 46.4, z: 363.4, r: 1.6 },
+  { id: 'a24', zone: 'arena', x: 19.2, z: 307.8, r: 1.3 },
+  { id: 'a25', zone: 'arena', x: -51.5, z: 311, r: 1.4 },
+  { id: 'a26', zone: 'arena', x: -32.5, z: 323.6, r: 1.9 },
+  { id: 'a27', zone: 'arena', x: 54, z: 347.5, r: 1.6 },
+].map((s, i) => ({ ...s, seed: i * 1.731 + 0.37 }));
+export const SPRITE_BY_ID = Object.fromEntries(SPRITES.map((s) => [s.id, s]));
+/** 도깨비의 지금 자리 { x, z, ry } — 두 사인파를 겹친 느린 고리 모양 (가끔 멈칫하는 느낌) */
+export function spritePos(s, now = Date.now()) {
+  const t = now / 1000 + s.seed * 37;
+  const a = 0.21 + (s.seed % 0.07), b = 0.17 + ((s.seed * 3) % 0.06);
+  const fx = (u) => Math.sin(u * a + s.seed) * 0.75 + Math.sin(u * a * 2.3 + s.seed * 2) * 0.25;
+  const fz = (u) => Math.sin(u * b + s.seed * 1.7) * 0.75 + Math.sin(u * b * 1.9 + s.seed * 3) * 0.25;
+  const x = s.x + fx(t) * s.r, z = s.z + fz(t) * s.r;
+  const dx = s.x + fx(t + 0.3) * s.r - x, dz = s.z + fz(t + 0.3) * s.r - z;
+  return { x, z, ry: Math.atan2(dx, dz) };
+}
+/** 지팡이 불꽃이 날아갈 곳 (서버 · 화면 같은 계산): 시작 (x, z) · 방향 ry → 끝 (x, z) */
+/** 지팡이 불꽃 길 (서버 · 화면 같은 계산): 손 높이에서 ry(좌우) · el(위아래, 시야를 따른다) 방향으로 fly 만큼. 땅에 닿으면 거기서 멈춘다
+ *  → { sx, sy, sz 시작, x, y, z 끝, dx, dy, dz 방향, len 길이 } */
+export const WAND_HAND_Y = 1.5;
+export function wandPath(x, z, ry, el = 0, reach = WAND.fly) { // reach: 조준한 곳까지 거리
+  el = Math.max(-1.3, Math.min(1.3, Number(el) || 0));
+  const dx = Math.sin(ry) * Math.cos(el), dy = Math.sin(el), dz = Math.cos(ry) * Math.cos(el);
+  let len = Math.max(1, Math.min(WAND.range, Number(reach) || WAND.fly));
+  if (dy < -0.01) len = Math.min(len, (WAND_HAND_Y - 0.15) / -dy); // 땅에 닿는 곳
+  return { sx: x, sy: WAND_HAND_Y, sz: z, x: x + dx * len, y: WAND_HAND_Y + dy * len, z: z + dz * len, dx, dy, dz, len, el };
+}
+
+// ---------------------------------------------------------------- ⚔️ 장비 공방 (v1.29): 불씨 도깨비 잡는 장비
+// 코인으로 한 번 사면 계속 내 것. 가방에서 하나를 골라 든다. 근거리는 가까이서 세게, 원거리는 멀리서 (dmg: 한 번에 깎는 체력 범위, cd: 다음 공격까지 ms)
+export const GEAR = [
+  { id: 'hand', name: '맨손', kind: 'melee', price: 0, range: 2.4, dmg: [7, 11], cd: 320, icon: '✋', desc: '톡톡 두드리기' },
+  { id: 'mallet', name: '뿅망치', kind: 'melee', price: 8, range: 3.2, dmg: [12, 17], cd: 360, icon: '🔨', desc: '뿅! 소리 나는 장난감 망치' },
+  { id: 'skewer', name: '마시멜로 꼬챙이', kind: 'melee', price: 20, range: 3.8, dmg: [18, 25], cd: 380, icon: '🍡', desc: '길고 단단한 캠핑 꼬챙이' },
+  { id: 'water', name: '물총', kind: 'ranged', price: 12, range: 18, dmg: [6, 10], cd: 420, icon: '🔫', desc: '불씨엔 역시 물! 멀리서 찍' },
+  { id: 'sling', name: '솔방울 새총', kind: 'ranged', price: 30, range: 28, dmg: [11, 16], cd: 520, icon: '🎯', desc: '솔방울을 멀리까지 쏙' },
+];
+export const GEAR_BY_ID = Object.fromEntries(GEAR.map((g) => [g.id, g]));
+// 장비 공방: 부스 마당 동쪽 줄(탕탕이, 환전소와 마주 본다) · 아레나 승강장 오른쪽 뒤(뚝딱이, 객석 쪽을 본다). 매대 앞(+z 쪽 1.6m)에 손님이 선다
+export const GEAR_SHOPS = {
+  camp: { x: 69.6, z: 12.5, ry: -Math.PI / 2, name: '탕탕이' },
+  arena: { x: 33, z: 364, ry: Math.PI + 0.35, name: '뚝딱이' },
+};
+export const gearFront = (G) => ({ x: G.x + Math.sin(G.ry) * 1.6, z: G.z + Math.cos(G.ry) * 1.6 });

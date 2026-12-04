@@ -1,14 +1,14 @@
-// 🌲 숲길 (둘레길, v1.19): 울타리 밖을 한 바퀴 도는 흙길 + 쉼터 3곳 (개울 다리 · 호숫가 · 노을 지는 언덕)
+// 🌊 호수 산책로 (v1.30, 예전 둘레길 v1.19): 북쪽 호수를 한 바퀴 도는 흙길 + 쉼터 3곳 (개울 다리 · 호숫가 데크 · 노을 지는 언덕)
 // - 길 · 물 · 언덕은 바닥에 붙은 납작한 메시. 랜턴은 빛나는 재질로만 (실제 조명을 늘리지 않는다 — 폰 발열)
 // - 언덕과 다리 · 데크는 heightAt 으로 올라서고, 호수 · 연못은 충돌로 못 들어간다
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { toon, glow, radialTexture } from './toon.js';
+import { toon, glow, radialTexture, textTexture } from './toon.js';
 import { fingerpost } from './signs.js';
 import { RESIDENTS } from '../shared/residents.js';
 import { create as createBench } from './elements/molecules/bench.js';
 import { tag } from './ds/tag.js';
-import { TRAIL, GATES, SPOTS, ZONES, LAKE, POND, STREAM, HILL, BOUNDS, FENCE, HILL_BENCH, HILL_CAT, LAKE_BENCH, SUNSET, WINDMILL, hillHeight, trailCurve, zonePath } from '../shared/config.js';
+import { TRAIL, GATES, SPOTS, ZONES, LAKE, POND, STREAM, HILL, BOUNDS, FENCE, HILL_BENCH, HILL_CAT, LAKE_BENCH, LAKE_DECK, SHORE_BENCHES, SUNSET, WINDMILL, lakeShore, lakeRing, inLake, hillHeight, trailCurve, zonePath, inYard } from '../shared/config.js';
 
 const tmpM = new THREE.Matrix4(), tmpP = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler(), tmpS = new THREE.Vector3();
 function instanced(geo, mat, list, { cast = false } = {}) {
@@ -208,12 +208,13 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
   // 밤 정원 연못 느낌: 짙은 남색 물 위에 별빛 같은 반짝임, 잉어 · 분수 둘레로 퍼지는 가는 물결 고리, 물가 석등 불빛이 보는 쪽으로 길게 비친다
   const LANTERNS = [
     ...[2.45, -0.75].map((a) => [POND.x + Math.cos(a) * (POND.r + 1.0), POND.z + Math.sin(a) * (POND.r + 1.0)]),
-    ...[2.6, 1.45, 3.7].map((a) => [LAKE.x + Math.cos(a) * (LAKE.rx + 1.2), LAKE.z + Math.sin(a) * (LAKE.rz + 1.2)]),
+    ...lakeRing(lowSpec ? 5 : 9, 1.3).filter(([x, z]) => Math.hypot(x - LAKE_DECK.x0, z - LAKE_DECK.z0) > 6 && Math.hypot(x - LAKE.x - LAKE.rx, z - LAKE.z) > 7),
   ];
+  const nearDeckPt = (x, z, m) => { const c = Math.cos(LAKE_DECK.ang), n = Math.sin(LAKE_DECK.ang), dx = x - LAKE_DECK.x, dz = z - LAKE_DECK.z; return Math.abs(dx * c + dz * n) < LAKE_DECK.len / 2 + m && Math.abs(dz * c - dx * n) < LAKE_DECK.w / 2 + m; };
   const RIPN = 10; // 물결 고리 자리 (잉어 · 분수)
   const waterU = {
     uTime: { value: 0 }, uDeep: { value: new THREE.Color('#0b1a36') }, uLight: { value: new THREE.Color('#2a5a94') },
-    uGlow: { value: new THREE.Color('#ffc77a') }, uFrozen: { value: 0 }, uRain: { value: 0 },
+    uGlow: { value: new THREE.Color('#ffc77a') }, uFrozen: { value: 0 }, uRain: { value: 0 }, uSkyK: { value: 1 }, uSun: { value: new THREE.Vector2(SUNSET.x, SUNSET.z) },
     uRip: { value: Array.from({ length: RIPN }, () => new THREE.Vector3(9999, 9999, 0)) },
     uLant: { value: LANTERNS.map(([x, z]) => new THREE.Vector2(x, z)) },
   };
@@ -225,7 +226,7 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
       void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
       #include <fog_vertex>
       }`,
-    fragmentShader: `uniform float uTime; uniform vec3 uDeep; uniform vec3 uLight; uniform vec3 uGlow; uniform float uFrozen; uniform float uRain;
+    fragmentShader: `uniform float uTime; uniform vec3 uDeep; uniform vec3 uLight; uniform vec3 uGlow; uniform float uFrozen; uniform float uRain; uniform float uSkyK; uniform vec2 uSun;
       uniform vec3 uRip[${RIPN}]; uniform vec2 uLant[${LANTERNS.length}]; varying vec3 vW;
       #include <fog_pars_fragment>
       float hash(vec2 c) { return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -244,7 +245,7 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
         col += dotv * mix(vec3(0.55, 0.85, 1.0), vec3(1.0), rn2) * (1.0 - uRain * 0.8); // 비 오면 별빛 반짝임은 거의 없다
         // 물결 고리: 잉어가 지나간 자리 · 분수 둘레 (하늘색 가는 선)
         float rl = 0.0;
-        for (int i = 0; i < ${RIPN}; i++) { vec3 r = uRip[i]; float d = distance(p, r.xy); rl += rings(d, r.z > 1.5 ? 1.5 : 3.2, r.z > 1.5 ? 0.8 : 0.6, r.z > 1.5 ? 0.75 : 1.3) * min(r.z, 1.0); }
+        for (int i = 0; i < ${RIPN}; i++) { vec3 r = uRip[i]; float d = distance(p, r.xy); if (d < 9.0) rl += rings(d, r.z > 1.5 ? 1.5 : 3.2, r.z > 1.5 ? 0.8 : 0.6, r.z > 1.5 ? 0.75 : 1.3) * min(r.z, 1.0); }
         col += rl * vec3(0.45, 0.8, 1.0) * 0.42;
         // 🌧 비 오는 날: 수면 곳곳에 빗방울이 떨어져 작은 고리가 퍼진다 (칸마다 하나씩, 시간 엇갈리게)
         if (uRain > 0.01) {
@@ -264,8 +265,22 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
           float streak = exp(-perp * perp * 22.0) * exp(-max(along, 0.0) * 0.28) * step(0.0, along) * (0.55 + 0.45 * sin(along * 7.0 - uTime * 2.2 + perp * 18.0));
           col += (streak * 0.9 + exp(-length(q) * 1.6) * 0.35) * vec3(1.0, 0.72, 0.38);
         }
+        // 🌅 노을 쪽을 보면 물이 분홍 · 주황으로 물들고, 🌕 반대쪽을 보면 달빛 길이 반짝인다 (보는 방향으로 — 물 어디서든)
+        {
+          vec3 vd = normalize(vW - cameraPosition); float flat_ = 1.0 - clamp(-vd.y * 1.5, 0.0, 1.0); vec2 hd = normalize(vd.xz + 1e-5);
+          float s = max(dot(hd, uSun), 0.0), m = max(-dot(hd, uSun), 0.0);
+          float band = 0.6 + 0.4 * sin(p.x * 1.1 * uSun.x * 3.0 + p.y * uSun.y * 3.3 + w * 1.6 - t * 0.8);
+          col += uSkyK * flat_ * (pow(s, 5.0) * vec3(0.34, 0.13, 0.2) * (0.6 + 0.4 * band) + pow(s, 60.0) * vec3(0.95, 0.45, 0.2) * band * 0.7);
+          col += uSkyK * flat_ * pow(m, 260.0) * vec3(0.95, 0.86, 0.62) * smoothstep(0.55, 1.0, band) * 0.8;
+        }
         col += exp(-distance(p, uRip[0].xy) * 0.45) * 0.25 * uGlow; // 분수 밑 조명
-        col = mix(col, vec3(0.72, 0.8, 0.9), uFrozen * 0.65);
+        if (uFrozen > 0.01) { // ❄️ 얼어붙은 호수: 푸른 얼음 위로 바람에 쓸린 눈 얼룩과 가는 금
+          float dr = sin(p.x * 0.31 + sin(p.y * 0.42) * 1.7) * 0.5 + sin(p.y * 0.53 + sin(p.x * 0.27) * 2.1) * 0.5 + sin((p.x - p.y) * 1.3) * 0.12;
+          vec3 ice = mix(vec3(0.07, 0.12, 0.24), vec3(0.3, 0.36, 0.5), smoothstep(-0.15, 0.75, dr));
+          float cr = abs(sin(p.x * 0.45 + sin(p.y * 0.9) * 0.9 + sin(p.y * 3.1) * 0.12)), cr2 = abs(sin(p.y * 0.5 + sin(p.x * 0.7) * 1.1 + sin(p.x * 2.7) * 0.14));
+          ice += (smoothstep(0.018, 0.0, cr) + smoothstep(0.018, 0.0, cr2)) * 0.16 * vec3(0.8, 0.95, 1.0);
+          col = mix(col, ice, uFrozen * 0.88);
+        }
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -280,21 +295,21 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
   const flat = (geo, mat, x, z, y, sx = 1, sz = 1) => {
     const m = new THREE.Mesh(geo, mat); m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); m.scale.set(sx, sz, 1); m.receiveShadow = true; scene.add(m); return m;
   };
-  // 호수: 모래 물가 + 물 + 물에 비친 달
-  flat(new THREE.CircleGeometry(1, 48), shoreMat, LAKE.x, LAKE.z, 0.01, LAKE.rx + 1.6, LAKE.rz + 1.6);
-  flat(new THREE.CircleGeometry(1, 48), waterMat, LAKE.x, LAKE.z, 0.03, LAKE.rx, LAKE.rz);
-  const moonMat = new THREE.MeshBasicMaterial({ map: radialTexture(), color: '#fff0c8', transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending });
-  const moonRef = flat(new THREE.PlaneGeometry(1, 1), moonMat, LAKE.x + 1.5, LAKE.z - 1.2, 0.04, 2.2, 6.5);
-  updaters.push((t) => { moonMat.opacity = 0.26 + 0.07 * Math.sin(t * 1.3) + 0.04 * Math.sin(t * 3.1); moonRef.scale.x = 2.2 + 0.25 * Math.sin(t * 0.9); });
+  // 호수: 모래 물가 + 물 (물가 모양은 config 의 lakeShore)
+  const lakeGeo = (m) => { const sh = new THREE.Shape(); lakeRing(140, m).forEach(([x, z], i) => (i ? sh.lineTo(x, -z) : sh.moveTo(x, -z))); return new THREE.ShapeGeometry(sh); };
+  flat(lakeGeo(1.5), shoreMat, 0, 0, 0.01);
+  flat(lakeGeo(0), waterMat, 0, 0, 0.03);
   // 호수 가장자리 갈대
   {
     const reeds = [];
     let s = 3; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < 70; i++) {
-      const a = r() * Math.PI * 2;
-      if (Math.cos(a) < -0.35 && Math.sin(a) > 0.2) continue; // 데크 쪽은 비운다
-      const k = 0.97 + r() * 0.12;
-      reeds.push({ x: LAKE.x + Math.cos(a) * LAKE.rx * k, z: LAKE.z + Math.sin(a) * LAKE.rz * k, y: 0.45, s: 0.6 + r() * 0.6, ry: r() * 6, rz: (r() - 0.5) * 0.25, color: r() > 0.5 ? '#5d7a3a' : '#7d8a44' });
+    for (let i = 0; i < 24; i++) { // 무리 지어 (물가를 다 가리지 않게)
+      const a0 = r() * Math.PI * 2;
+      for (let k = 0; k < 7; k++) {
+        const [x, z] = lakeShore(a0 + (r() - 0.5) * 0.07, -0.3 - r() * 1.1);
+        if (nearDeckPt(x, z, 2)) continue;
+        reeds.push({ x, z, y: 0.45, s: 0.6 + r() * 0.6, ry: r() * 6, rz: (r() - 0.5) * 0.25, color: r() > 0.5 ? '#5d7a3a' : '#7d8a44' });
+      }
     }
     scene.add(instanced(new THREE.ConeGeometry(0.06, 1.0, 4), toon('#ffffff'), reeds));
   }
@@ -378,7 +393,7 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
       const k = (t * 0.6) % 1; splash.scale.setScalar(1 + k * 0.5); splash.material.opacity = 0.32 * (1 - k);
     });
   }
-  fountain({ x: LAKE.x, z: LAKE.z });
+  fountain({ x: LAKE.x, z: LAKE.z }, { scale: 1.5, ring: 10, n: lowSpec ? 180 : 260 });
 
   // 연못 + 개울 (연못에서 숲 바깥쪽으로 흘러간다)
   flat(new THREE.CircleGeometry(POND.r + 1.1, 32), shoreMat, POND.x, POND.z, 0.01);
@@ -406,44 +421,62 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
   T.set('garden-pond');
   {
     let seed = 313; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    const deckAng = Math.atan2(SPOTS.find((q) => q.id === 'lake').z - LAKE.z, SPOTS.find((q) => q.id === 'lake').x - LAKE.x);
-    const nearDeck = (a) => Math.abs(Math.atan2(Math.sin(a - deckAng), Math.cos(a - deckAng))) < 0.32;
     // 물가 큰 바위 (푸른 회색, 둥글게)
     const rocks = [];
     const rockCol = ['#56627a', '#636f86', '#4b566c', '#6c768c'];
     for (let i = 0; i < 16; i++) { const a = i / 16 * 6.28 + r() * 0.3, k = 1 + 0.05 * r(); const s0 = 0.45 + r() * 0.45; rocks.push({ x: POND.x + Math.cos(a) * (POND.r + 0.35 + s0 * 0.5) * k, z: POND.z + Math.sin(a) * (POND.r + 0.35 + s0 * 0.5) * k, y: s0 * 0.35, sx: s0 * 1.2, sy: s0 * 0.75, sz: s0, ry: r() * 6, color: rockCol[i % 4] }); }
-    for (let i = 0; i < 26; i++) {
-      const a = i / 26 * 6.28 + r() * 0.15; if (nearDeck(a)) continue;
-      const s0 = 0.5 + r() * 0.6;
-      rocks.push({ x: LAKE.x + Math.cos(a) * (LAKE.rx + 0.3 + s0 * 0.4), z: LAKE.z + Math.sin(a) * (LAKE.rz + 0.3 + s0 * 0.4), y: s0 * 0.35, sx: s0 * 1.3, sy: s0 * 0.7, sz: s0 * 1.05, ry: r() * 6, color: rockCol[i % 4] });
-    }
-    // 개울 다리 쪽(길에서 연못으로 가는 곳)은 바위를 비운다
-    const keep = rocks.filter((k) => !(Math.hypot(k.x - (POND.x + 4), k.z - POND.z) < 1.6 && false));
-    scene.add(instanced(new THREE.IcosahedronGeometry(1, 1), toon('#ffffff'), keep, { cast: true }));
+    lakeRing(96, 0.35).forEach(([x, z], i) => { // 물가 바위: 몇 개씩 모여 있고 사이사이 물가가 트인다
+      if (Math.sin(i * 0.55) < -0.1 || nearDeckPt(x, z, 1.4) || distToPolyline(x, z, stream, false) < 2) return;
+      const s0 = 0.35 + r() * 0.6;
+      rocks.push({ x: x + (r() - 0.5) * 0.7, z: z + (r() - 0.5) * 0.7, y: s0 * 0.32, sx: s0 * 1.3, sy: s0 * 0.7, sz: s0 * 1.05, ry: r() * 6, color: rockCol[i % 4] });
+    });
+    scene.add(instanced(new THREE.IcosahedronGeometry(1, 1), toon('#ffffff'), rocks, { cast: true }));
     // 석등: 돌 받침 · 기둥 · 불 켜진 등 · 지붕
     const stone = toon('#7d8597'), stoneD = toon('#636a7a');
     const lampGlow = glow('#ffc56b', 2.6);
     const poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(), color: '#ffb35c', transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending });
+    const lp = { base: [], leg: [], tray: [], lamp: [], bar: [], roof: [], top: [], pool: [] };
     for (const [x, z] of LANTERNS) {
-      const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = r() * 6;
-      const part = (geo, mat, y) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.castShadow = true; g.add(m); return m; };
-      part(new THREE.CylinderGeometry(0.3, 0.36, 0.14, 8), stoneD, 0.07);
-      part(new THREE.CylinderGeometry(0.1, 0.13, 0.55, 8), stone, 0.42);
-      part(new THREE.BoxGeometry(0.42, 0.06, 0.42), stoneD, 0.72);
-      part(new THREE.BoxGeometry(0.26, 0.26, 0.26), lampGlow, 0.88);
-      for (const [px, pz] of [[-0.15, -0.15], [0.15, -0.15], [-0.15, 0.15], [0.15, 0.15]]) { const c = part(new THREE.BoxGeometry(0.05, 0.3, 0.05), stone, 0.88); c.position.x = px; c.position.z = pz; }
-      const roof = part(new THREE.ConeGeometry(0.4, 0.26, 4), stoneD, 1.14); roof.rotation.y = Math.PI / 4;
-      part(new THREE.SphereGeometry(0.06, 6, 4), stone, 1.3);
-      const pool = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), poolMat); pool.rotation.x = -Math.PI / 2; pool.position.y = 0.06; g.add(pool);
-      scene.add(g);
+      const ry = r() * 6, c = Math.cos(ry), n = Math.sin(ry);
+      lp.base.push({ x, y: 0.07, z, ry }); lp.leg.push({ x, y: 0.42, z, ry }); lp.tray.push({ x, y: 0.72, z, ry }); lp.lamp.push({ x, y: 0.88, z, ry });
+      for (const [px, pz] of [[-0.15, -0.15], [0.15, -0.15], [-0.15, 0.15], [0.15, 0.15]]) lp.bar.push({ x: x + px * c + pz * n, y: 0.88, z: z - px * n + pz * c, ry });
+      lp.roof.push({ x, y: 1.14, z, ry: ry + Math.PI / 4 }); lp.top.push({ x, y: 1.3, z }); lp.pool.push({ x, y: 0.06, z, rx: -Math.PI / 2 });
       addCol(x, z, 0.35);
       lightSpots.push({ pos: new THREE.Vector3(x, 1.0, z), color: new THREE.Color('#ffb35c'), intensity: 6, distance: 10 });
+    }
+    for (const [geo, mat, k] of [[new THREE.CylinderGeometry(0.3, 0.36, 0.14, 8), stoneD, 'base'], [new THREE.CylinderGeometry(0.1, 0.13, 0.55, 8), stone, 'leg'], [new THREE.BoxGeometry(0.42, 0.06, 0.42), stoneD, 'tray'], [new THREE.BoxGeometry(0.05, 0.3, 0.05), stone, 'bar'], [new THREE.ConeGeometry(0.4, 0.26, 4), stoneD, 'roof'], [new THREE.SphereGeometry(0.06, 6, 4), stone, 'top']]) scene.add(instanced(geo, mat, lp[k], { cast: true }));
+    scene.add(instanced(new THREE.BoxGeometry(0.26, 0.26, 0.26), lampGlow, lp.lamp));
+    scene.add(instanced(new THREE.PlaneGeometry(3.2, 3.2), poolMat, lp.pool));
+    // 🏮 물 위에 떠다니는 종이 등: 천천히 흘러 다니고 물에 불빛이 번진다 (빛나는 재질로만, 실제 조명 없음)
+    {
+      const FL = ['#ff9a3c', '#ff7f9a', '#ffb04a', '#ff8a4a'].map((c) => new THREE.Color(c)), N = lowSpec ? 18 : 30, fl = [];
+      for (let t = 0; fl.length < N && t < 600; t++) {
+        const a = r() * 6.28, k = 0.25 + Math.sqrt(r()) * 0.62, x = LAKE.x + Math.cos(a) * LAKE.rx * k, z = LAKE.z + Math.sin(a) * LAKE.rz * k;
+        if (Math.hypot(x - LAKE.x, z - LAKE.z) < 6 || nearDeckPt(x, z, 2.6)) continue;
+        fl.push({ x, z, ph: r() * 6.28, s: 0.8 + r() * 0.5, c: FL[fl.length % 4] });
+      }
+      const body = new THREE.InstancedMesh(paint(new THREE.CylinderGeometry(0.2, 0.15, 0.42, 6, 4), '#ffffff', '#7a3414', -0.22, 0.3), new THREE.MeshBasicMaterial({ color: '#ffffff', vertexColors: true }), fl.length); // 아래 촛불 쪽은 환하고 위로 갈수록 종이가 어둡다
+      const base = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.06, 0.5), toon('#6b4428'), fl.length);
+      const pool = new THREE.InstancedMesh(new THREE.PlaneGeometry(3.4, 3.4), new THREE.MeshBasicMaterial({ map: radialTexture(), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }), fl.length);
+      fl.forEach((f, i) => { body.setColorAt(i, f.c.clone().multiplyScalar(1.9)); pool.setColorAt(i, f.c); });
+      const e = new THREE.Euler(), qFlat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+      for (const m of [body, base, pool]) { m.frustumCulled = false; scene.add(tag(m, 'float-lantern')); }
+      const place = (t) => {
+        fl.forEach((f, i) => {
+          const x = f.x + Math.sin(t * 0.07 + f.ph) * 1.3, z = f.z + Math.cos(t * 0.055 + f.ph * 2) * 1.1, bob = Math.sin(t * 1.1 + f.ph) * 0.025;
+          e.set(Math.sin(t * 0.9 + f.ph) * 0.05, f.ph + t * 0.05, Math.cos(t * 0.8 + f.ph) * 0.05); tmpQ.setFromEuler(e); tmpS.setScalar(f.s);
+          body.setMatrixAt(i, tmpM.compose(tmpP.set(x, 0.28 * f.s + bob, z), tmpQ, tmpS)); base.setMatrixAt(i, tmpM.compose(tmpP.set(x, 0.08 + bob, z), tmpQ, tmpS));
+          pool.setMatrixAt(i, tmpM.compose(tmpP.set(x, 0.05, z), qFlat, tmpS.setScalar(f.s * (1 + bob * 4))));
+        });
+        for (const m of [body, base, pool]) m.instanceMatrix.needsUpdate = true;
+      };
+      place(0); updaters.push((t) => { if (!snowy) place(t); }); // 얼어붙은 날엔 그 자리에 멈춘다
     }
     // 연잎 (가장자리를 따라) + 몇 송이 연꽃
     const pads = [], lotus = [];
     const padCol = ['#4f9a5e', '#5cab68', '#46895a', '#6bb874'];
     const addPad = (x, z, s0) => { pads.push({ x, y: 0.045, z, rx: -Math.PI / 2, rz: r() * 6.28, s: s0, color: padCol[Math.floor(r() * 4)] }); if (r() < 0.22) lotus.push({ x, y: 0.12, z, s: 0.8 + r() * 0.4, ry: r() * 6 }); };
-    for (let i = 0; i < 34; i++) { const a = r() * 6.28; if (nearDeck(a)) continue; const k = 0.62 + r() * 0.3; addPad(LAKE.x + Math.cos(a) * LAKE.rx * k, LAKE.z + Math.sin(a) * LAKE.rz * k, 0.7 + r() * 0.6); }
+    for (let i = 0; i < 16; i++) { const a0 = r() * 6.28; for (let k = 0; k < 6; k++) { const [x, z] = lakeShore(a0 + (r() - 0.5) * 0.12, -1.2 - r() * 3); if (!nearDeckPt(x, z, 0.8)) addPad(x, z, 0.7 + r() * 0.7); } }
     for (let i = 0; i < 12; i++) { const a = r() * 6.28, rr = 1.3 + r() * 1.6; addPad(POND.x + Math.cos(a) * rr, POND.z + Math.sin(a) * rr, 0.5 + r() * 0.4); }
     scene.add(instanced(new THREE.CircleGeometry(0.42, 14, 0.4, Math.PI * 2 - 0.8), toon('#ffffff', { side: THREE.DoubleSide, emissive: new THREE.Color('#123a1e'), emissiveIntensity: 0.8 }), pads));
     if (lotus.length) {
@@ -453,7 +486,7 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
     // 물 위에 떠 있는 주황 꽃잎 · 낙엽
     const floaters = [];
     const flCol = ['#ff8a3d', '#ffb347', '#ff6f3c', '#ffd27a'];
-    for (let i = 0; i < 70; i++) { const a = r() * 6.28, k = Math.sqrt(r()) * 0.9; const x = LAKE.x + Math.cos(a) * LAKE.rx * k, z = LAKE.z + Math.sin(a) * LAKE.rz * k; if (Math.hypot(x - LAKE.x, z - LAKE.z) < 2.2) continue; floaters.push({ x, y: 0.05, z, rx: -Math.PI / 2, rz: r() * 6, s: 0.6 + r() * 0.6, color: flCol[i % 4] }); }
+    for (let i = 0; i < 110; i++) { const [x, z] = lakeShore(r() * 6.28, -0.6 - r() * r() * 9); floaters.push({ x, y: 0.05, z, rx: -Math.PI / 2, rz: r() * 6, s: 0.6 + r() * 0.6, color: flCol[i % 4] }); }
     for (let i = 0; i < 22; i++) { const a = r() * 6.28, rr = 1.1 + r() * 2.0; floaters.push({ x: POND.x + Math.cos(a) * rr, y: 0.05, z: POND.z + Math.sin(a) * rr, rx: -Math.PI / 2, rz: r() * 6, s: 0.6 + r() * 0.5, color: flCol[i % 4] }); }
     scene.add(instanced(new THREE.CircleGeometry(0.06, 5), new THREE.MeshBasicMaterial({ color: '#ffffff' }), floaters));
     // 비단잉어: 몸통 + 꼬리, 천천히 둥글게 헤엄치며 물결 고리를 남긴다
@@ -463,12 +496,13 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
     const fishMat = toon('#ffffff', { vertexColors: true, emissive: new THREE.Color('#3a1a0a'), emissiveIntensity: 0.7 });
     const KOI_COL = ['#ff7a2f', '#ff9a3c', '#f6efe4', '#ff5a3a', '#ffb06b', '#ff7a2f', '#f6efe4'];
     const koi = [
-      ...Array.from({ length: 7 }, (_, i) => ({ cx: LAKE.x, cz: LAKE.z, rx: LAKE.rx * (0.45 + (i % 3) * 0.12), rz: LAKE.rz * (0.42 + (i % 3) * 0.12), sp: (0.12 + (i % 4) * 0.035) * (i % 2 ? 1 : -1), ph: i * 0.9, s: 1.45 + (i % 3) * 0.2 })),
+      ...Array.from({ length: 7 }, (_, i) => ({ cx: LAKE_BENCH.x + Math.cos(LAKE_DECK.ang) * 7.5, cz: LAKE_BENCH.z + Math.sin(LAKE_DECK.ang) * 7.5, rx: 2 + (i % 3) * 0.7, rz: 1.5 + (i % 3) * 0.6, sp: (0.12 + (i % 4) * 0.035) * (i % 2 ? 1 : -1), ph: i * 0.9, s: 1.45 + (i % 3) * 0.2 })),
       ...Array.from({ length: 4 }, (_, i) => ({ cx: POND.x, cz: POND.z, rx: 1.6 + (i % 2) * 0.6, rz: 1.5 + (i % 2) * 0.5, sp: (0.25 + i * 0.05) * (i % 2 ? -1 : 1), ph: i * 1.6, s: 1.05 })),
     ];
     const fm = new THREE.InstancedMesh(fishGeo, fishMat, koi.length);
     koi.forEach((k, i) => fm.setColorAt(i, new THREE.Color(KOI_COL[i % KOI_COL.length])));
     fm.frustumCulled = false; scene.add(fm);
+    snowFx.push((on) => { fm.visible = !on; }); // 얼음 위로 잉어가 보이지 않게
     const e = new THREE.Euler();
     updaters.push((t) => {
       koi.forEach((k, i) => {
@@ -515,25 +549,15 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
     deck({ x: b.x, z: b.z, ang: Math.atan2(pb[1] - pa[1], pb[0] - pa[0]), len: 5.2, w: 2.6, h: 0.32 });
   }
   // 호숫가 데크: 숲길에서 호수 쪽으로 내민 나무 데크 + 벤치
-  const lakeSpot = SPOTS.find((s) => s.id === 'lake');
-  {
-    const ang = Math.atan2(LAKE.z - lakeSpot.z, LAKE.x - lakeSpot.x);
-    const len = 7.5, cx = lakeSpot.x + Math.cos(ang) * (len / 2 - 1.2), cz = lakeSpot.z + Math.sin(ang) * (len / 2 - 1.2);
-    deck({ x: cx, z: cz, ang, len, w: 2.6, h: 0.3, cap: true });
-    const ex = lakeSpot.x + Math.cos(ang) * (len - 2.6), ez = lakeSpot.z + Math.sin(ang) * (len - 2.6);
-    placeEl(createBench({ style: 'trail', lowSpec }), LAKE_BENCH.x, LAKE_BENCH.y, LAKE_BENCH.z, LAKE_BENCH.ry); // 앉을 수 있는 벤치 (config LOUNGE_SEATS)
-  }
+  deck({ ...LAKE_DECK, cap: true });
+  placeEl(createBench({ style: 'trail', lowSpec }), LAKE_BENCH.x, LAKE_BENCH.y, LAKE_BENCH.z, LAKE_BENCH.ry); // 앉을 수 있는 벤치 (config LOUNGE_SEATS)
+  for (const b of SHORE_BENCHES) placeEl(createBench({ style: 'trail', lowSpec }), b.x, 0, b.z, b.ry); // 길 옆에서 호수를 보는 벤치
 
   // ---------- 물가는 못 들어간다 (데크 · 다리 위는 비운다)
   const onDeck = (x, z, r) => decks.some((d) => inRot(x, z, { ...d, len: d.len + r * 2, w: d.w + r * 2 }));
   const water = (x, z, r) => { if (!onDeck(x, z, r)) addCol(x, z, r); };
-  for (let gx = -LAKE.rx; gx <= LAKE.rx; gx += 2.2) {
-    for (let gz = -LAKE.rz; gz <= LAKE.rz; gz += 2.2) {
-      if ((gx / LAKE.rx) ** 2 + (gz / LAKE.rz) ** 2 > 0.8) continue;
-      water(LAKE.x + gx, LAKE.z + gz, 1.7);
-    }
-  }
-  for (let a = 0; a < Math.PI * 2; a += 0.08) water(LAKE.x + Math.cos(a) * LAKE.rx, LAKE.z + Math.sin(a) * LAKE.rz, 0.8); // 물가 따라 촘촘히
+  for (const [x, z] of lakeRing(200, -0.7)) water(x, z, 0.9); // 물가 따라 촘촘히 (안쪽은 걸어서 닿지 못한다)
+  for (const [x, z] of lakeRing(120, -2.4)) water(x, z, 1.4);
   water(POND.x, POND.z, POND.r + 0.2);
   for (let i = 0; i < stream.length; i++) water(stream[i][0], stream[i][1], 1.0);
 
@@ -659,7 +683,9 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
       const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, 0.22), lampHead); head.position.set(sx, 2.25, 0.25); g.add(head);
     }
     const beam = new THREE.Mesh(new THREE.BoxGeometry(gt.half * 2 + 0.9, 0.2, 0.24), archMat); beam.position.set(0, 2.95, 0); beam.castShadow = true; g.add(beam);
-    const board = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.5, 0.08), toon('#a47448')); board.position.set(0, 2.55, 0.06); g.add(board);
+    const board = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.5, 0.08), toon('#a47448')); board.position.set(0, 2.55, 0); g.add(board);
+    const tex = textTexture(gt.name, { w: 512, h: 112, size: 62 });
+    for (const s of [1, -1]) { const face = new THREE.Mesh(new THREE.PlaneGeometry(2.02, 0.44), new THREE.MeshToonMaterial({ map: tex, emissive: new THREE.Color('#ffffff'), emissiveMap: tex, emissiveIntensity: 0.25 })); face.position.set(0, 2.55, 0.045 * s); if (s < 0) face.rotation.y = Math.PI; g.add(face); }
     scene.add(g);
   }
 
@@ -680,10 +706,9 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
   {
     const posts = [], heads = [], pools = [];
     let side = 1;
-    for (let i = 0; i < loop.length; i += 6) {
-      const [x, z] = loop[i], [nx, nz] = loop[(i + 1) % loop.length];
+    const along = [...loop.map((p, i) => [p, loop[(i + 1) % loop.length]]).filter((_, i) => i % 6 === 0), ...spurs.flatMap((s) => s.slice(0, -1).map((p, i) => [p, s[i + 1]]).filter((_, i) => i > 4 && i < s.length - 5 && i % 8 === 5))];
+    for (const [[x, z], [nx, nz]] of along) {
       if (Math.hypot(x - HILL.x, z - HILL.z) < 18) continue;
-      if (Math.hypot(x - LAKE.x, z - LAKE.z) < 13) continue;
       const tx = nx - x, tz = nz - z, tl = Math.hypot(tx, tz) || 1;
       side = -side;
       const px = x - (tz / tl) * 1.9 * side, pz = z + (tx / tl) * 1.9 * side;
@@ -697,8 +722,7 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
     }
     // 호숫가 데크 입구 양옆
     for (const s of [-1, 1]) {
-      const ang = Math.atan2(LAKE.z - lakeSpot.z, LAKE.x - lakeSpot.x);
-      const px = lakeSpot.x - Math.cos(ang) * 1.6 - Math.sin(ang) * 1.6 * s, pz = lakeSpot.z - Math.sin(ang) * 1.6 + Math.cos(ang) * 1.6 * s;
+      const ang = LAKE_DECK.ang, px = LAKE_DECK.x0 + Math.cos(ang) * 1.2 - Math.sin(ang) * 2.1 * s, pz = LAKE_DECK.z0 + Math.sin(ang) * 1.2 + Math.cos(ang) * 2.1 * s;
       posts.push({ x: px, y: 0.38, z: pz }); heads.push({ x: px, y: 0.82, z: pz }); pools.push({ x: px, y: 0.02, z: pz, rx: -Math.PI / 2 });
     }
     scene.add(instanced(new THREE.CylinderGeometry(0.06, 0.08, 0.76, 6), archMat, posts, { cast: true }));
@@ -777,9 +801,10 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
   // 들판에 심지 않는 곳: 캠핑장 울타리 · 맵 끝 · 물 · 언덕 · 데크 · 랜턴
   const RES_CLEAR = RESIDENTS.filter((r) => r.area === 'trail' && !r.walk).map((r) => [r.x, r.z, (r.clear || 2) ** 2]);
   const plantBlocked = (x, z) =>
+    inYard(x, z, 0.6) || // 🎪 부스 마당
     (Math.abs(x) < FENCE.maxX + 3 && Math.abs(z) < FENCE.maxZ + 3) ||
     x < BOUNDS.minX + 0.8 || x > BOUNDS.maxX - 0.8 || z < BOUNDS.minZ + 0.8 || z > BOUNDS.maxZ - 0.8 ||
-    ((x - LAKE.x) / (LAKE.rx + 2)) ** 2 + ((z - LAKE.z) / (LAKE.rz + 2)) ** 2 < 1 ||
+    inLake(x, z, 1.2) || SHORE_BENCHES.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 5) ||
     Math.hypot(x - POND.x, z - POND.z) < POND.r + 1.5 || distToPolyline(x, z, stream, false) < 1.8 ||
     Math.hypot(x - HILL.x, z - HILL.z) < HILL.r + 0.5 ||
     decks.some((d) => inRot(x, z, { ...d, len: d.len + 1, w: d.w + 1 })) ||
@@ -797,7 +822,7 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
       if (nearPath(x, z, 0.4) || plantBlocked(x, z)) continue;
       // 길에서 멀수록 듬성듬성 (숲으로 자연스럽게)
       if (off > band * 0.75 && r() < 0.5) continue;
-      out.push([x, z, r(), r(), r(), off, (tz / tl) * side, -(tx / tl) * side]); // 6~8번째: 길 가장자리까지 거리, 길 쪽 방향
+      out.push([x, z, r(), r(), r(), off, (tz / tl) * side, -(tx / tl) * side, inLake(x, z, 5.2) ? 1 : 0]); // 6~8번째: 길 가장자리까지 거리 · 길 쪽 방향, 9번째: 호수 쪽(길 안쪽)이면 1 — 물이 보이게 낮게 심는다
     }
     return out;
   };
@@ -822,8 +847,8 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
     if (zn.kind === 'muhly') {
       const tints = ['#ffffff', '#ffe6f1', '#f6d2e4', '#ffeef6'];
       // v1.21.2: 두 배 넘게 빽빽하게, 길 가까이는 사람 키보다 높게(최대 약 2.6m) 길 위로 휘어 분홍 터널처럼
-      addPatch(tuftGeo, muhlyMat, fieldScatter(path, 26, seed).map(([x, z, a, b, c, off, nx, nz]) => {
-        const k = nearK(off, 3.2), w = 0.8 + a * 0.4 + k * 0.4, hy = (0.75 + c * 0.35) * (1 + k); // 키: 먼 곳 0.9~1.3m · 길가 최대 약 2.5m
+      addPatch(tuftGeo, muhlyMat, fieldScatter(path, 26, seed).map(([x, z, a, b, c, off, nx, nz, low]) => {
+        const k = nearK(off, 3.2) * (low ? 0.25 : 1), w = 0.8 + a * 0.4 + k * 0.4, hy = (0.75 + c * 0.35) * (1 + k) * (low ? 0.8 : 1); // 키: 먼 곳 0.9~1.3m · 길가 최대 약 2.5m
         return { x, y: 0, z, sx: w * (1 + b * 0.3), sy: hy, sz: w * (1 + c * 0.3), ry: b * 6.28, ...leanTo(nx, nz, 0.08 + k * 0.3), color: tints[Math.floor(c * tints.length)] };
       }));
       const haze = new THREE.MeshBasicMaterial({ map: radialTexture(), color: '#ff8fc2', transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending });
@@ -840,8 +865,8 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
       // 그 뒤로 키 큰 은빛 억새
       const silver = ['#ffffff', '#f6f1e6', '#efe8da', '#fffaf0'];
       // v1.21.2: 더 빽빽하고 키 크게, 밧줄 울타리 너머에서 길 쪽으로 드리운다
-      addPatch(reedGeo, reedPlumeMat, scatter(path, Math.round(L * 16 * dens), seed + 3).filter(([x, z]) => !nearPath(x, z, 2.6)).map(([x, z, a, b, c, off, nx, nz]) => {
-        const k = nearK(off, 4), h = 1.6 + a * 0.6 + k * 0.4;
+      addPatch(reedGeo, reedPlumeMat, scatter(path, Math.round(L * 16 * dens), seed + 3).filter(([x, z]) => !nearPath(x, z, 2.6)).map(([x, z, a, b, c, off, nx, nz, low]) => {
+        const k = low ? 0 : nearK(off, 4), h = (1.6 + a * 0.6 + k * 0.4) * (low ? 0.5 : 1);
         return { x, y: 0, z, sx: 1.15, sy: h, sz: 1.15, ry: c * 6.28, ...leanTo(nx, nz, 0.06 + k * 0.28 + (b - 0.5) * 0.12), color: silver[Math.floor(b * silver.length)] };
       }));
       // 나무 말뚝 + 흰 밧줄 울타리 (길 양옆)
@@ -869,8 +894,8 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
     } else if (zn.kind === 'reed') {
       const tints = ['#ffffff', '#f3ead6', '#e8dcc0', '#fff8e8'];
       // v1.21.2: 빽빽하게, 길가는 키가 커지고 길 위로 이삭이 드리운다
-      addPatch(reedGeo, reedPlumeMat, fieldScatter(path, 30, seed).map(([x, z, a, b, c, off, nx, nz]) => {
-        const k = nearK(off, 3.5), h = 1.2 + a * 0.4 + k * 0.5; // 키(이삭까지): 먼 곳 1.7~2.2m · 길가 최대 약 2.9m
+      addPatch(reedGeo, reedPlumeMat, fieldScatter(path, 30, seed).map(([x, z, a, b, c, off, nx, nz, low]) => {
+        const k = low ? 0 : nearK(off, 3.5), h = (1.2 + a * 0.4 + k * 0.5) * (low ? 0.6 : 1); // 키(이삭까지): 먼 곳 1.7~2.2m · 길가 최대 약 2.9m
         return { x, y: 0, z, sx: 1.1, sy: h, sz: 1.1, ry: c * 6.28, ...leanTo(nx, nz, 0.05 + k * 0.32 + (b - 0.5) * 0.12), color: tints[Math.floor(b * tints.length)] };
       }));
     } else if (zn.kind === 'daisy') {
@@ -1007,8 +1032,8 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
   T.set('tree');
   function treeBlocked(x, z) {
     if (distToPolyline(x, z, loop, true) < TRAIL.width / 2 + 4.2) return true; // 카메라가 나무 속에 묻히지 않게 넉넉히
-    for (const s of spurs) if (distToPolyline(x, z, s, false) < TRAIL.width / 2 + 1.8) return true;
-    if (((x - LAKE.x) / (LAKE.rx + 3.5)) ** 2 + ((z - LAKE.z) / (LAKE.rz + 3.5)) ** 2 < 1) return true;
+    for (const s of spurs) if (distToPolyline(x, z, s, false) < TRAIL.width / 2 + 4) return true; // 숲 오솔길에서도 카메라가 나무에 묻히지 않게
+    if (inLake(x, z, 8)) return true; // 길과 물 사이는 트여 있다
     if (Math.hypot(x - POND.x, z - POND.z) < POND.r + 3) return true;
     if (distToPolyline(x, z, stream, false) < 2.6) return true;
     if (Math.hypot(x - HILL.x, z - HILL.z) < HILL.r + 1.5) return true;
@@ -1017,7 +1042,6 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
       const dx = x - HILL.x, dz = z - HILL.z, along = dx * SUNSET.x + dz * SUNSET.z, perp = Math.abs(-dx * SUNSET.z + dz * SUNSET.x);
       if (along > 0 && along < 55 && perp < 4 + along * 0.42) return true;
     }
-    if (Math.hypot(x - lakeSpot.x, z - lakeSpot.z) < 5) return true;
     if (zonePaths.some((zp) => distToPolyline(x, z, zp, false) < BAND + 1.5)) return true;
     return false;
   }
@@ -1046,7 +1070,7 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
       g2.fillStyle = gr; g2.fillRect(0, 0, 64, 64); }
     for (let i = 3; i < loop.length; i += 6) { // 랜턴 사이 길 위에도 작은 웅덩이 몇 개
       if (pr() < 0.45) continue;
-      const [x, z] = loop[i]; if (Math.hypot(x - HILL.x, z - HILL.z) < 14 || Math.hypot(x - LAKE.x, z - LAKE.z) < 12) continue;
+      const [x, z] = loop[i]; if (Math.hypot(x - HILL.x, z - HILL.z) < 14) continue;
       pudList.push({ x: x + (pr() - 0.5) * 0.9, y: 0.034, z: z + (pr() - 0.5) * 0.9, rx: -Math.PI / 2, rz: pr() * 6.28, sx: 0.5 + pr() * 0.5, sy: 0.35 + pr() * 0.3, sz: 1 });
     }
     const pm = instanced(new THREE.CircleGeometry(1, 18), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(pcv), color: '#5d6f99', transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }), pudList, { cast: false });
@@ -1065,6 +1089,7 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
       const snow = kind === 'snow';
       snowy = snow;
       // 눈 오면 들판에도 눈이 내려앉은 빛: 흙길은 얇게 눈 덮인 빛, 꽃 · 풀 끝은 하얗게, 벚꽃 터널은 눈꽃 터널로
+      shoreMat.emissive.set(snow ? '#6f7890' : '#000000');
       pathMat.emissive.set(snow ? '#8f97ab' : '#000000'); pathMat.emissiveIntensity = snow ? 0.75 : 1;
       for (const [m, c, k] of [[daisyMat, '#3a3a30', 0.55], [kochiaMat, '#3a1a12', 0.55], [reedPlumeMat, '#2e2a20', 0.45], [blossomMat, '#6a2a4c', 0.6]]) {
         m.emissive.set(snow ? (m === blossomMat ? '#9aa3bb' : '#7b8396') : c); m.emissiveIntensity = snow ? (m === blossomMat ? 0.6 : 0.7) : k;
@@ -1075,6 +1100,7 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
       pathMat.color.set(wet ? '#8d8078' : '#ffffff');
       puddles.visible = wet;
       waterMat.uniforms.uRain.value = wet ? 1 : 0;
+      waterMat.uniforms.uSkyK.value = kind === 'grass' ? 1 : 0.15; // 흐린 날은 노을 · 달이 물에 비치지 않는다
       for (const m of hazeMats) m.opacity = m.userData.op * (kind === 'grass' ? 1 : 0.3);
       muhlyMat.color.set(snow ? '#f3e6ee' : '#ffffff');
       waterMat.uniforms.uFrozen.value = kind === 'snow' ? 1 : 0;

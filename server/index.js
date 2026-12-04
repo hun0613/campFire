@@ -6,9 +6,10 @@ import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
-  CFG, FIRES, seatsOf, STUMPS, EMOTES, LOUNGE_SEATS, NPC, KEEPER, QUESTS, LEGEND_POWDERS, SHOP_LEGENDS, legendPowder, BOUNDS, SPAWN, RANGE, LOOKS, seatPos, randomPowder,
+  CFG, FIRES, seatsOf, STUMPS, EMOTES, LOUNGE_SEATS, inLake, LAKE_DECK, NPC, KEEPER, QUESTS, LEGEND_POWDERS, SHOP_LEGENDS, legendPowder, BOUNDS, SPAWN, RANGE, LOOKS, seatPos, randomPowder,
   TENTS, tentAt, tentLocal, kstDay, EGG, ARENA, BALLOON, balloonState, basketSlot, rideOf, inArena, clampArena, FOODS, FOOD_SHOPS, EXCHANGE,
   PETS, PET_BY_ID, PET_SHOP, petLevel, petInterval, PET_HUNT_SPEED,
+  WAND, SPRITES, SPRITE_BY_ID, spritePos, wandPath, GEAR, GEAR_BY_ID, GEAR_SHOPS, gearFront,
 } from '../shared/config.js';
 import * as arena from './arena.js';
 import * as push from './push.js';
@@ -148,7 +149,7 @@ const pitOwnerKey = new Map(); // pitId -> pid (공개되지 않음)
 const sign = (pid, data) => crypto.createHmac('sha256', SAVE_SECRET).update(`${pid}|${data}`).digest('base64url');
 
 function snapshotOf(p) {
-  return { wood: p.wood, stored: p.stored, chops: p.chops, powders: p.powders, quest: p.quest, coins: p.coins, coinDay: p.coinDay, shareDay: p.shareDay, eggDay: p.eggDay || '', resDay: p.resDay || '', resMet: p.resMet || [], food: p.food || null, pets: p.pets || [], petOn: p.petOn || null };
+  return { wood: p.wood, stored: p.stored, chops: p.chops, powders: p.powders, quest: p.quest, coins: p.coins, coinDay: p.coinDay, shareDay: p.shareDay, eggDay: p.eggDay || '', resDay: p.resDay || '', resMet: p.resMet || [], food: p.food || null, pets: p.pets || [], petOn: p.petOn || null, wands: p.wands | 0, gear: p.gear || [], gearOn: p.gearOn || 'hand' };
 }
 // 차단용 공개 표식: 기기 식별값(pid)에서 만든 짧은 값. pid 자체는 드러나지 않고, 다시 접속해도 같은 값이라 차단이 이어진다
 const tagOf = (pid) => (pid ? crypto.createHmac('sha256', SAVE_SECRET).update(`tag|${pid}`).digest('base64url').slice(0, 12) : null);
@@ -165,7 +166,7 @@ function refreshCoins(p) {
 }
 function remember(p) {
   if (!p.pid) return;
-  saves.set(p.pid, { ...snapshotOf(p), powders: [...p.powders], quest: { ...p.quest }, resMet: [...(p.resMet || [])], pets: (p.pets || []).map((q) => ({ ...q })), x: p.x, z: p.z, at: Date.now() });
+  saves.set(p.pid, { ...snapshotOf(p), powders: [...p.powders], quest: { ...p.quest }, resMet: [...(p.resMet || [])], gear: [...(p.gear || [])], pets: (p.pets || []).map((q) => ({ ...q })), x: p.x, z: p.z, at: Date.now() });
 }
 function validSnapshot(s) {
   if (!s || typeof s !== 'object') return null;
@@ -190,7 +191,11 @@ function validSnapshot(s) {
   const pets = (Array.isArray(s.pets) ? s.pets : []).filter((q) => q && PET_BY_ID[q.k] && !seen.has(q.k) && seen.add(q.k)).slice(0, PETS.length)
     .map((q) => ({ k: q.k, xp: Math.max(0, Math.min(1e6, q.xp | 0)), w: Math.max(0, Math.min(PET_BY_ID[q.k].cap, q.w | 0)), at: Number.isFinite(q.at) ? Math.min(now, Math.max(now - SAVE_TTL, q.at)) : now }));
   const petOn = pets.some((q) => q.k === s.petOn) ? s.petOn : null;
-  return { wood, stored, chops, powders, quest: validQuest(s.quest), coins, coinDay, shareDay, eggDay, resDay, resMet, food, pets, petOn };
+  const wands = Math.max(0, Math.min(WAND.max, s.wands | 0)); // 🪄 마법 지팡이 (v1.29, 예전 백업에는 없어서 0)
+  // ⚔️ 장비 (v1.29): 산 장비 id 목록 · 든 장비 (맨손은 늘 있다)
+  const gear = Array.isArray(s.gear) ? [...new Set(s.gear.filter((id) => GEAR_BY_ID[id] && id !== 'hand'))] : [];
+  const gearOn = s.gearOn === 'hand' || gear.includes(s.gearOn) ? s.gearOn : 'hand';
+  return { wood, stored, chops, powders, quest: validQuest(s.quest), coins, coinDay, shareDay, eggDay, resDay, resMet, food, pets, petOn, wands, gear, gearOn };
 }
 // 루미의 부탁 진행 상태: i 몇 번째 부탁, p 진행 수, done 마쳤는지(루미에게 받으러 가기 전), lap 몇 바퀴째, met 루미를 만난 적 있는지
 function validQuest(q) {
@@ -413,6 +418,34 @@ function syncWoodQuest(p) {
     if (p.ws) send(p.ws, { t: 'questDone', title: def.title });
   }
 }
+// ---------------------------------------------------------------- 🪄 불씨 도깨비 · 마법 지팡이 (v1.29)
+// 도깨비 자리는 시각만으로 정해져서(spritePos) 서버는 「남은 톡 횟수 · 다시 나오는 시각」만 들고 있다
+const sprites = new Map(SPRITES.map((s) => [s.id, { id: s.id, hp: WAND.hp, back: 0, lastHit: 0 }]));
+const spriteOut = (st) => ({ id: st.id, hp: st.hp, back: st.back });
+const spritesMsg = () => ({ t: 'sprites', list: [...sprites.values()].filter((s) => s.back || s.hp < WAND.hp).map(spriteOut) }); // 맞았거나 잡힌 것만 (나머지는 처음 상태)
+function spriteTick(now) {
+  for (const st of sprites.values()) {
+    if (st.back && now >= st.back) { st.back = 0; st.hp = WAND.hp; broadcast({ t: 'sprite', ...spriteOut(st) }); }
+    else if (!st.back && st.hp < WAND.hp && now - st.lastHit > WAND.heal) { st.hp = WAND.hp; broadcast({ t: 'sprite', ...spriteOut(st) }); }
+  }
+}
+/** 지팡이 불꽃 길(3D 선분) 가까이에 장작만 쌓인 모닥불이 있으면 가장 먼저 닿는 것 */
+function wandTarget(me, path) {
+  let best = null, bestT = Infinity;
+  for (const def of FIRES) {
+    if (def.kind === 'stove' ? me.tent !== def.tent : !!me.tent) continue; // 텐트 안 화로는 그 텐트 안에서만 (밖에서 벽 너머로 붙이지 않게)
+    if ((def.kind === 'arena') !== (me.zone === 'arena')) continue;
+    const pit = pits.get(def.id);
+    if (!pit || pit.state !== 'stacked') continue;
+    const rx = def.x - path.sx, ry = 0.5 - path.sy, rz = def.z - path.sz;
+    const t = Math.max(0, Math.min(path.len, rx * path.dx + ry * path.dy + rz * path.dz));
+    const cx = path.sx + path.dx * t - def.x, cy = path.sy + path.dy * t - 0.5, cz = path.sz + path.dz * t - def.z;
+    if (Math.hypot(cx, cy, cz) > WAND.lightW) continue;
+    if (t < bestT) { bestT = t; best = { pit, def }; }
+  }
+  return best;
+}
+
 function inv(p) {
   refreshCoins(p);
   settlePets(p);
@@ -551,7 +584,8 @@ function handle(ws, ctx, m) {
       wood: saved?.wood ?? 0, stored: saved?.stored ?? 0, chops: saved?.chops ?? 0, powders: saved?.powders ?? [], quest: saved?.quest ?? validQuest(null),
       coins: saved?.coins ?? 0, coinDay: saved?.coinDay ?? '', shareDay: saved?.shareDay ?? '', eggDay: saved?.eggDay ?? '',
       resDay: saved?.resDay ?? '', resMet: saved?.resMet ?? [], food: saved?.food ?? null,
-      pets: saved?.pets ?? [], petOn: saved?.petOn ?? null,
+      pets: saved?.pets ?? [], petOn: saved?.petOn ?? null, wands: saved?.wands ?? 0, gear: saved?.gear ?? [], gearOn: saved?.gearOn ?? 'hand',
+      lastTap: 0, lastCast: 0,
       tag: tagOf(pid), tent: null,
       lastChop: 0, lastChat: 0, joinedAt: Date.now(),
     };
@@ -562,6 +596,7 @@ function handle(ws, ctx, m) {
       p.x = Math.min(BOUNDS.maxX, Math.max(BOUNDS.minX, saved.x));
       p.z = Math.min(BOUNDS.maxZ, Math.max(BOUNDS.minZ, saved.z));
     }
+    if (inLake(p.x, p.z, 0.4) && Math.hypot(p.x - LAKE_DECK.x, p.z - LAKE_DECK.z) > LAKE_DECK.len / 2 + 1) { p.x = SPAWN.x; p.z = SPAWN.z; } // 예전 숲길 자리가 지금은 호수
     if (tentAt(p.x, p.z)) { p.x = SPAWN.x; p.z = SPAWN.z; } // 다시 들어올 때 텐트 안이면 광장에서 (인원 확인을 건너뛰지 않게)
     p.zone = 'camp';
     if (saved?.fresh && Number.isFinite(saved.x) && inArena(saved.x, saved.z)) { p.zone = 'arena'; p.x = saved.x; p.z = saved.z; } // 아레나에서 새로고침하면 아레나에서
@@ -581,6 +616,7 @@ function handle(ws, ctx, m) {
     send(ws, { t: 'welcome', id: p.id, zone: p.zone, me: publicPlayer(p), restored: saved ? { wood: p.wood, stored: p.stored, powders: p.powders.length } : null, pushKey: push.publicKey() });
     send(ws, inv(p));
     sendPets(p);
+    send(ws, spritesMsg(Date.now()));
     send(ws, quotaMsg());
     broadcast({ t: 'join', player: publicPlayer(p) }, ws);
     broadcast({ t: 'sys', text: `${p.name}님이 캠핑장에 도착했어요 🏕️` });
@@ -812,6 +848,80 @@ function handle(ws, ctx, m) {
       bump(me, 'light');
       break;
     }
+    case 'tap': { // 🔥 불씨 도깨비 공격: 든 장비의 거리 · 데미지 (치명타 15%). 체력이 0이 되면 펑! 지팡이
+      const S = SPRITE_BY_ID[m.id], st = S && sprites.get(S.id);
+      if (!st || st.back || S.zone !== me.zone || me.ride != null || me.seat) return;
+      const G = GEAR_BY_ID[me.gearOn] || GEAR_BY_ID.hand;
+      if (now - me.lastTap < G.cd - 60) return;
+      const sp = spritePos(S, now);
+      if (dist(me, sp.x, sp.z) > G.range + (G.kind === 'ranged' ? 1.8 : 1.2)) return; // 움직이는 중이라 조금 넉넉하게
+      me.lastTap = now;
+      const crit = Math.random() < WAND.crit;
+      const dmg = Math.round((G.dmg[0] + Math.random() * (G.dmg[1] - G.dmg[0])) * (crit ? WAND.critMul : 1));
+      st.hp = Math.max(0, st.hp - dmg); st.lastHit = now;
+      const hit = { hit: me.id, dmg, crit, w: G.id, fx: me.x, fz: me.z };
+      if (st.hp > 0) { broadcast({ t: 'sprite', ...spriteOut(st), ...hit }); return; }
+      st.back = now + WAND.respawn;
+      const full = me.wands >= WAND.max;
+      if (!full) me.wands += 1;
+      broadcast({ t: 'sprite', ...spriteOut(st), ...hit, caught: me.id, name: me.name, full, x: sp.x, z: sp.z });
+      send(ws, inv(me));
+      break;
+    }
+    case 'gearBuy': { // ⚔️ 장비 공방: 코인으로 장비 사기 (한 번 사면 계속, 산 장비를 바로 든다)
+      const G = GEAR_BY_ID[m.id];
+      const shop = GEAR_SHOPS[me.zone];
+      if (!G || G.price <= 0 || !shop || me.ride != null) return;
+      const f = gearFront(shop);
+      if (dist(me, f.x, f.z) > RANGE.npc + 2.5) return;
+      if (me.gear.includes(G.id)) return;
+      refreshCoins(me);
+      if (me.coins < G.price) { send(ws, { t: 'toast', text: `🪙 코인이 ${G.price}개 필요해요 (지금 ${me.coins}개)` }); return; }
+      me.coins -= G.price;
+      me.gear.push(G.id);
+      me.gearOn = G.id;
+      send(ws, { t: 'gearBought', id: G.id });
+      send(ws, inv(me));
+      break;
+    }
+    case 'gearOn': { // 가방에서 장비 바꿔 들기
+      const id = m.id === 'hand' || me.gear.includes(m.id) ? m.id : null;
+      if (!id || id === me.gearOn) return;
+      me.gearOn = id;
+      send(ws, inv(me));
+      break;
+    }
+    case 'cast': { // 🪄 지팡이 휘두르기: 지팡이 1개 (+ 고른 가루 1개)를 쓴다
+      if (me.wands < 1) { send(ws, { t: 'toast', text: '마법 지팡이가 없어요. 돌아다니는 도깨비를 톡톡 잡아 봐요 🪄' }); return; }
+      if (me.seat || me.ride != null) return;
+      if (now - me.lastCast < WAND.cooldown) return;
+      const ry = Number(m.ry);
+      if (!Number.isFinite(ry)) return;
+      let powder = null;
+      if (m.idx != null && m.idx >= 0) {
+        powder = me.powders[m.idx | 0];
+        if (!powder) return;
+        if (powder.effect === 'festival') { send(ws, { t: 'toast', text: '✦ 페스티벌 가루는 아레나 객석 모닥불에 앉아 뿌려 주세요 🎤' }); return; }
+        me.powders.splice(m.idx | 0, 1);
+      }
+      me.lastCast = now;
+      me.wands -= 1;
+      me.ry = ry;
+      const path = wandPath(me.x, me.z, ry, m.el, m.reach);
+      const hit = wandTarget(me, path);
+      let end = { x: path.x, y: path.y, z: path.z }, lit = null;
+      if (hit) {
+        const pit = hit.pit;
+        pit.state = 'lit'; pit.litAt = now; pit.endsAt = now + CFG.FIRE_DURATION;
+        daily.light();
+        bump(me, 'light');
+        lit = pit.id; end = { x: hit.def.x, y: 0.7, z: hit.def.z };
+        setTimeout(() => broadcast({ t: 'pit', pit }), 650); // 불꽃이 닿을 때 불이 붙는다
+      }
+      broadcast({ t: 'cast', id: me.id, name: me.name, x: me.x, z: me.z, ry, tx: end.x, ty: end.y, tz: end.z, powder, lit, zone: me.zone });
+      send(ws, inv(me));
+      break;
+    }
     case 'feed': { // 타는 불에 장작 1개 더 넣기: 2분 연장 (남은 시간은 2시간까지)
       const pit = pits.get(m.pit);
       const def = pitDef.get(m.pit);
@@ -978,7 +1088,7 @@ function handle(ws, ctx, m) {
     }
     case 'rideOn': { // 🎈 열기구 타기: 승강장에 내려앉아 있을 때, 바구니 가까이에서
       if (me.ride != null || me.seat || me.tent) return;
-      const dk = dockedAt(me.zone, now);
+      const dk = dockedAt(me.zone, now, me);
       if (!dk) { send(ws, { t: 'toast', text: '🎈 열기구가 아직 도착하지 않았어요. 승강장 전광판을 확인해 주세요' }); return; }
       const { k, b } = dk;
       if (dist(me, b.x, b.z) > BALLOON.range + 1.5) return;
@@ -1005,8 +1115,9 @@ function handle(ws, ctx, m) {
       break;
     }
     case 'rideOff': { // 출발 전에 내리기
-      if (me.ride == null || !balloonState(now, rideOf(me.ride).k).at) return;
-      unride(me, me.zone);
+      const st = me.ride != null && balloonState(now, rideOf(me.ride).k).at;
+      if (!st) return;
+      unride(me, st);
       break;
     }
     case 'festBuy': { // 🎤 아레나 부스: 🪙5 → ✦ 페스티벌 가루 (v1.25: 장작 → 코인)
@@ -1336,6 +1447,7 @@ setInterval(() => {
   }
   balloonTick(now);
   showTick(now);
+  spriteTick(now);
   for (const pit of pits.values()) {
     if (pit.music?.endsAt && now >= pit.music.endsAt + 5000) {
       clearMusic(pit, 'ended');

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { CFG, TENTS, STUMPS, NPC, KEEPER, WOODYARD, BOUNDS, FENCE, GATES, TRAIL, SPOTS, ZONES, zonePath, LAKE, POND, STREAM, HILL, trailCurve, GUESTBOOK, BOARD, BALLOON, PET_SHOP } from '../shared/config.js';
+import { CFG, TENTS, STUMPS, NPC, KEEPER, WOODYARD, BOUNDS, FENCE, GATES, TRAIL, SPOTS, ZONES, zonePath, lakeRing, POND, STREAM, HILL, trailCurve, GUESTBOOK, BOARD, BALLOON, PET_SHOP, EXCHANGE, GEAR_SHOPS } from '../shared/config.js';
 
 // 숲길 · 개울 곡선 (지도 · 레이더에서 그린다)
 const TRAIL_PTS = trailCurve(TRAIL.loop, true, 3);
 const SPUR_PTS = TRAIL.spurs.map((sp) => trailCurve(sp, false, 3));
+const LAKE_PTS = lakeRing(60);
 const STREAM_PTS = trailCurve(STREAM, false, 3);
 // 숲길 구간 풍경 (지도에 색 띠로)
 const ZONE_PTS = ZONES.map((z) => ({ kind: z.kind, pts: zonePath(z, 0.12) }));
@@ -97,7 +98,9 @@ export class Guide {
       }
     }
 
-    this.#drawMap(me, target, pits, remotes, camYaw);
+    // 지도: 보일 때만, 1초에 12번 (매 프레임 그리면 휴대폰이 힘들다)
+    if ((this.seenT = (this.seenT ?? 0) - dt) <= 0) { this.seenT = 0.4; this.seen = this.canvas.getClientRects().length > 0; }
+    if (this.seen && (this.mapT = (this.mapT ?? 0) - dt) <= 0) { this.mapT = 0.08; this.#drawMap(me, target, pits, remotes, camYaw); }
     if (document.body.classList.contains('map-auto') && !document.body.classList.contains('map-open')) this.#drawRadar(me, target, pits, remotes, camYaw);
   }
 
@@ -130,7 +133,7 @@ export class Guide {
     }
     // 숲 쉼터: 호수 · 연못 · 개울 · 언덕
     g.fillStyle = 'rgba(70, 120, 170, 0.75)';
-    { const [lx, lz] = P(LAKE.x, LAKE.z); g.save(); g.translate(lx, lz); g.rotate(Math.atan2(-fx, rx)); g.beginPath(); g.ellipse(0, 0, LAKE.rx * k, LAKE.rz * k, 0, 0, Math.PI * 2); g.restore(); g.fill(); }
+    g.beginPath(); LAKE_PTS.forEach((pt, i) => { const [x, y] = P(pt[0], pt[1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.closePath(); g.fill();
     { const [px, pz] = P(POND.x, POND.z); g.beginPath(); g.arc(px, pz, POND.r * k, 0, Math.PI * 2); g.fill(); }
     const poly = (pts, w, closed) => { g.lineWidth = w * k; g.beginPath(); pts.forEach((pt, i) => { const [x, y] = P(pt[0], pt[1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); if (closed) g.closePath(); g.stroke(); };
     g.strokeStyle = 'rgba(70, 120, 170, 0.75)'; poly(STREAM_PTS, 1.8, false);
@@ -154,7 +157,7 @@ export class Guide {
     }
     // 장소 아이콘
     g.font = '11px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    for (const [x, z, ic] of [[WOODYARD.x, WOODYARD.z, '🪓'], [NPC.x + NPC.front.x, NPC.z + NPC.front.z, '✨'], [KEEPER.x, KEEPER.z, '📦'], [GUESTBOOK.x, GUESTBOOK.z, '📖'], [PET_SHOP.x, PET_SHOP.z - 1.6, '🐾'], ...SPOTS.map((sp) => [sp.x, sp.z, sp.icon])]) {
+    for (const [x, z, ic] of [[WOODYARD.x, WOODYARD.z, '🪓'], [NPC.x + NPC.front.x, NPC.z + NPC.front.z, '✨'], [KEEPER.x, KEEPER.z, '📦'], [GUESTBOOK.x, GUESTBOOK.z, '📖'], [PET_SHOP.x, PET_SHOP.z, '🐾'], [EXCHANGE.camp.x, EXCHANGE.camp.z, '💱'], [GEAR_SHOPS.camp.x, GEAR_SHOPS.camp.z, '⚔️'], ...SPOTS.map((sp) => [sp.x, sp.z, sp.icon])]) {
       const [px, py] = P(x, z); g.fillText(ic, px, py);
     }
     // 다른 사람
@@ -192,14 +195,8 @@ export class Guide {
     g.strokeStyle = 'rgba(255, 248, 232, .55)'; g.lineWidth = 2; g.beginPath(); g.arc(C, C, R, 0, Math.PI * 2); g.stroke();
   }
 
-  #drawMap(me, target, pits, remotes, camYaw) {
-    const g = this.ctx;
-    const W = this.cw, H = this.ch, pad = 8;
-    const sx = Math.min((W - pad * 2) / (BOUNDS.maxX - BOUNDS.minX), (H - pad * 2) / (BOUNDS.maxZ - BOUNDS.minZ));
+  #drawBase(g, { W, H, X, Z, sx }) {
     const sz = sx;
-    const X = (x) => pad + (x - BOUNDS.minX) * sx;
-    const Z = (z) => pad + (z - BOUNDS.minZ) * sz;
-    g.clearRect(0, 0, W, H);
     // 바탕
     g.fillStyle = '#2f5a35';
     g.beginPath(); g.roundRect(0, 0, W, H, 14); g.fill();
@@ -216,7 +213,7 @@ export class Guide {
     g.fillStyle = '#4f8a4a';
     g.beginPath(); g.arc(X(HILL.x), Z(HILL.z), HILL.r * sx, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#4f86b8';
-    g.beginPath(); g.ellipse(X(LAKE.x), Z(LAKE.z), LAKE.rx * sx, LAKE.rz * sz, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); LAKE_PTS.forEach((pt, i) => (i ? g.lineTo(X(pt[0]), Z(pt[1])) : g.moveTo(X(pt[0]), Z(pt[1])))); g.closePath(); g.fill();
     g.beginPath(); g.arc(X(POND.x), Z(POND.z), POND.r * sx, 0, Math.PI * 2); g.fill();
     const poly = (pts, closed) => { g.beginPath(); pts.forEach((pt, i) => (i ? g.lineTo(X(pt[0]), Z(pt[1])) : g.moveTo(X(pt[0]), Z(pt[1])))); if (closed) g.closePath(); g.stroke(); };
     g.strokeStyle = '#4f86b8'; g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = 2; poly(STREAM_PTS, false);
@@ -233,6 +230,24 @@ export class Guide {
     // 텐트
     g.fillStyle = '#f2e6cf';
     for (const t of TENTS) { g.beginPath(); g.arc(X(t.x), Z(t.z), CFG.TENT_R * sx, 0, Math.PI * 2); g.fill(); }
+  }
+
+  #drawMap(me, target, pits, remotes, camYaw) {
+    const g = this.ctx;
+    const W = this.cw, H = this.ch, pad = 8;
+    const sx = Math.min((W - pad * 2) / (BOUNDS.maxX - BOUNDS.minX), (H - pad * 2) / (BOUNDS.maxZ - BOUNDS.minZ));
+    const sz = sx;
+    const X = (x) => pad + (x - BOUNDS.minX) * sx;
+    const Z = (z) => pad + (z - BOUNDS.minZ) * sz;
+    g.clearRect(0, 0, W, H);
+    if (!this.base) { // 땅 · 길 · 호수 · 텐트는 바뀌지 않으니 한 번만 그려 둔다
+      this.base = document.createElement('canvas');
+      this.base.width = this.canvas.width; this.base.height = this.canvas.height;
+      const b = this.base.getContext('2d'); b.scale(this.canvas.width / W, this.canvas.height / H);
+      this.#drawBase(b, { W, H, X, Z, sx });
+    }
+    g.drawImage(this.base, 0, 0, W, H);
+    g.lineCap = 'round'; g.lineJoin = 'round';
     // 화로
     for (const p of pits) {
       const lit = p.state === 'lit', st = p.state === 'stacked';
@@ -253,7 +268,7 @@ export class Guide {
       g.fillText(icon, X(x), Z(z) + 1);
       g.font = '11px Moneygraphy, sans-serif';
       g.fillStyle = '#fff3dc';
-      g.fillText(label, X(x), Z(z) + 18);
+      if (label) { const hw = g.measureText(label).width / 2 + 5; g.fillText(label, Math.min(W - hw, Math.max(hw, X(x))), Z(z) + 18); } // 지도 끝에서 글자가 잘리지 않게
       g.font = '15px sans-serif';
     };
     place(WOODYARD.x, WOODYARD.z, '🪓', '장작', target?.kind === 'wood', '#ffa040');
@@ -262,8 +277,8 @@ export class Guide {
     place(GUESTBOOK.x, GUESTBOOK.z, '📖', '방명록', false, '#ffc46b');
     place(BOARD.x, BOARD.z, '📌', '', false, '#ffc46b'); // 방명록과 가까워 글자는 생략
     place(BALLOON.camp.x, BALLOON.camp.z, '🎈', '아레나', false, '#ff9ad8');
-    place(PET_SHOP.x, PET_SHOP.z - 1.6, '🐾', '펫분양소', false, '#f7b6c8'); // 🐾 마시멜로 펫분양소 (v1.28) // 🎤 불멍 아레나행 열기구 승강장
-    for (const sp of SPOTS) place(sp.x, sp.z, sp.icon, sp.name, target?.kind === 'spot' && target.id === sp.id, '#9fd0ff');
+    place(64.5, 13, '🎪', '부스 마당', false, '#f7b6c8'); // v1.29: 환전소 · 장비 공방 · 펫 분양소
+    for (const sp of SPOTS) place(sp.x, sp.z, sp.icon, sp.u > 3.5 ? '' : sp.name, target?.kind === 'spot' && target.id === sp.id, '#9fd0ff');
     if (target?.kind === 'pit') {
       g.strokeStyle = '#ffc46b'; g.lineWidth = 2;
       g.beginPath(); g.arc(X(target.x), Z(target.z), 7 * pulse, 0, Math.PI * 2); g.stroke();

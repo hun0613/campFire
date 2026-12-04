@@ -150,6 +150,7 @@ export function buildSkyRoute(scene) {
     group,
     /** 🌦️ 테마: 눈이면 들판이 하얗게 · 강이 얼고, 비면 들판이 짙게 젖는다 */
     setTheme(th) {
+      for (const f of far) f.b.setTheme(th.id);
       const g = th.ground || 'grass';
       fieldCols.forEach((c, i) => fieldsMesh.setColorAt(i, g === 'snow' ? tc.copy(snowC).lerp(c, 0.12) : g === 'wet' ? tc.copy(c).multiplyScalar(0.7) : c));
       fieldsMesh.instanceColor.needsUpdate = true;

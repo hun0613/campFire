@@ -1,6 +1,7 @@
 // 모닥불 옆 작은 레트로 TV: 음악이 나올 때 화면이 켜지고, 앉은 사람에게는 그 화면에서 유튜브 영상이 나온다
 import * as THREE from 'three';
 import { toon } from './toon.js';
+import { bakeStatic } from './bake.js';
 
 export const SCREEN = { w: 0.8, h: 0.45, px: 356 }; // 화면 크기(m) / 영상 iframe 가로 픽셀
 const OFFSET = 3.4; // 모닥불 중심에서 떨어진 거리 (의자 사이 빈자리)
@@ -103,6 +104,7 @@ export class Monitor {
     this.root.add(this.lp);
     this.root.traverse((o) => { if (o.isMesh && o !== this.screen && o !== this.hit) { o.castShadow = true; o.receiveShadow = true; } });
 
+    bakeStatic(this.root, [this.screen, this.record, this.arm, this.hit]);
     this.root.userData.ds = 'tv-monitor'; // 디자인 시스템 이름표
     scene.add(this.root);
     this.root.updateMatrixWorld(true);

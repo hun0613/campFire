@@ -4,6 +4,7 @@
 //   opts.stripes: 줄무늬 색 팔레트 이름 4개
 import * as THREE from 'three';
 import { pole, color } from '../atoms/index.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toon, glow, radialTexture } from '../../toon.js';
 
 export const FLOOR = 0.14;       // 바구니 안 바닥
@@ -16,9 +17,39 @@ export const VARIANTS = [
   { stripes: ['stage.violet', 'stage.pink', 'balloon.cream', 'stage.cyan'], label: '페스티벌' },
 ];
 
+// 💡 날씨 조명 (v1.31): 풍선 세로줄 · 밧줄에 전구, 가운데 띠와 바구니에 테마 모양 등. 실제 조명은 게임의 조명 풀이 바구니 자리(light)에 하나 켠다
+const LIGHTS = {
+  clear: { bulbs: ['#ff9a3a', '#ffd083'], mark: ['#ffc24a', '#ffe9b8'], cast: '#ffc07a', speed: 1.6 },               // 따뜻한 알전구 + 별
+  rain: { bulbs: ['#2f8fff', '#62d4ff'], mark: ['#3f9dff', '#7fe0ff'], cast: '#8fd0ff', speed: 2.6 },                 // 물방울 전구 + 물방울
+  snow: { bulbs: ['#d6e8ff', '#7fb2ff'], mark: ['#a9d0ff', '#f2f8ff'], cast: '#d5e6ff', speed: 1.0 },                 // 얼음 조각 전구 + 눈송이
+  christmas: { bulbs: ['#ff3b30', '#2fe06a', '#ffcf4a', '#ff3b30', '#4aa8ff'], mark: ['#ffffff'], cast: '#ffc08a', speed: 3.2 }, // 색색 전구 + 트리
+};
+const white = (g, c = '#ffffff') => { const n = g.index ? g.toNonIndexed() : g, k = new THREE.Color(c); n.deleteAttribute('uv'); n.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n.attributes.position.count }, () => [k.r, k.g, k.b]).flat(), 3)); return n; };
+const flat = (pts, c) => white(new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)))), c);
+const DROP = [[0, 0.62], [0.14, 0.34], [0.32, 0.05], [0.38, -0.18], [0.3, -0.42], [0.14, -0.55], [0, -0.58], [-0.14, -0.55], [-0.3, -0.42], [-0.38, -0.18], [-0.32, 0.05], [-0.14, 0.34]];
+const star = (R, r, x = 0, y = 0) => Array.from({ length: 10 }, (_, i) => { const a = Math.PI / 2 + (i * Math.PI) / 5, d = i % 2 ? r : R; return [x + Math.cos(a) * d, y + Math.sin(a) * d]; });
+const MAKE = {
+  clear: () => [white(new THREE.SphereGeometry(0.15, 8, 6)), flat(star(0.62, 0.28))],
+  rain: () => [white(new THREE.LatheGeometry([[0, -0.19], [0.11, -0.15], [0.15, -0.06], [0.11, 0.06], [0.04, 0.19], [0, 0.26]].map(([x, y]) => new THREE.Vector2(x, y)), 8)), flat(DROP)],
+  snow: () => {
+    const arms = [];
+    for (let k = 0; k < 6; k++) {
+      const a = (k * Math.PI) / 3, bar = (w, h, d, o, r) => white(new THREE.PlaneGeometry(w, h)).rotateZ(r).translate(d, o, 0).rotateZ(a);
+      arms.push(bar(0.62, 0.09, 0.31, 0, 0), bar(0.24, 0.07, 0.45, 0.08, 0.9), bar(0.24, 0.07, 0.45, -0.08, -0.9));
+    }
+    return [white(new THREE.OctahedronGeometry(0.15).scale(0.8, 1.7, 0.8)), mergeGeometries(arms)];
+  },
+  christmas: () => [white(new THREE.SphereGeometry(0.17, 8, 6)), mergeGeometries([
+    flat([[-0.09, -0.62], [0.09, -0.62], [0.09, -0.4], [-0.09, -0.4]], '#b5713a'),
+    flat([[-0.5, -0.42], [0.5, -0.42], [0, 0.12]], '#1fb457'), flat([[-0.4, -0.12], [0.4, -0.12], [0, 0.36]], '#26c463').translate(0, 0, 0.004), flat([[-0.28, 0.16], [0.28, 0.16], [0, 0.56]], '#37d876').translate(0, 0, 0.008),
+    flat(star(0.17, 0.08, 0, 0.6), '#ffe14a').translate(0, 0, 0.012)])],
+};
+const lightGeo = {};
+const PROFILE = [[0.82, 0], [1.25, 0.5], [2.4, 1.6], [3.7, 3.2], [4.45, 4.9], [4.6, 6.0], [4.35, 7.2], [3.6, 8.3], [2.4, 9.1], [1.0, 9.5], [0, 9.6]]; // 풍선 옆모습 [반지름, 높이]
+
 /** 풍선 몸통: 옆모습(반지름, 높이)을 돌려 만들고, 세로 줄무늬 · 가운데 띠를 면마다 칠한다 */
 function envelope(stripes) {
-  const prof = [[0.82, 0], [1.25, 0.5], [2.4, 1.6], [3.7, 3.2], [4.45, 4.9], [4.6, 6.0], [4.35, 7.2], [3.6, 8.3], [2.4, 9.1], [1.0, 9.5], [0, 9.6]]
+  const prof = PROFILE
     .map(([r, y]) => new THREE.Vector2(r * K, y * K));
   const SEG = 24;
   const geo = new THREE.LatheGeometry(prof, SEG).toNonIndexed();
@@ -95,8 +126,52 @@ export function create(opts = {}) {
   inner.position.y = MOUTH_Y + 5.6 * K;
   group.add(inner);
 
+  // 💡 날씨 조명: 전구 두 무리(번갈아 반짝) + 테마 모양 등. 모두 인스턴스라 그리기 3번
+  const spots = [[], []], o = new THREE.Object3D();
+  for (let m = 0; m < 12; m++) { // 풍선 세로줄 12개
+    const a = (m / 12) * Math.PI * 2;
+    let s = 0.5, k = 0; // 옆모습을 따라 같은 간격으로
+    for (let i = 1; i < PROFILE.length - 1; i++) {
+      const [r0, y0] = PROFILE[i - 1], [r1, y1] = PROFILE[i], len = Math.hypot(r1 - r0, y1 - y0);
+      for (; s < len; s += 1.05) { const t = s / len, r = (r0 + (r1 - r0) * t) * K + 0.1, y = y0 + (y1 - y0) * t; if (y < 4.8 || y > 5.9) spots[(m + k) % 2].push([Math.sin(a) * r, MOUTH_Y + y * K, Math.cos(a) * r, 1]); k++; }
+      s -= len;
+    }
+  }
+  for (let i = 0; i < 10; i++) { // 바구니 밧줄
+    const a = (i / 10) * Math.PI * 2 + Math.PI / 10;
+    for (let k = 0; k < 6; k++) { const t = 0.12 + k * 0.15, r = BASKET_R * 0.97 * (1 - t) + 0.82 * K * t + 0.04; spots[(i + k) % 2].push([Math.sin(a) * r, WALL + (MOUTH_Y - WALL) * t, Math.cos(a) * r, 0.42]); }
+  }
+  const bulbMats = [0, 1].map(() => new THREE.MeshBasicMaterial({ vertexColors: true }));
+  const [g0, gm] = (lightGeo.clear ||= MAKE.clear());
+  const bulbs = spots.map((list, b) => {
+    const m = new THREE.InstancedMesh(g0, bulbMats[b], list.length);
+    list.forEach(([x, y, z, s], i) => { o.position.set(x, y, z); o.rotation.set(0, 0, 0); o.scale.setScalar(s); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
+    group.add(m);
+    return m;
+  });
+  const marks = new THREE.InstancedMesh(gm, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), 20);
+  for (let i = 0; i < 20; i++) { // 풍선 띠 10개 · 바구니 둘레 10개
+    const top = i < 10, a = ((i % 10) / 10) * Math.PI * 2 + (top ? 0.13 : 0), r = top ? 4.56 * K + 0.1 : BASKET_R + 0.07;
+    o.position.set(Math.sin(a) * r, top ? MOUTH_Y + 5.35 * K : 0.58, Math.cos(a) * r); o.rotation.set(0, a, 0); o.scale.setScalar(top ? 1 : 0.36); o.updateMatrix(); marks.setMatrixAt(i, o.matrix);
+  }
+  group.add(marks);
+  const cast = new THREE.Color();
+  let L = LIGHTS.clear;
+  function setTheme(id) {
+    const key = LIGHTS[id] ? id : 'clear';
+    L = LIGHTS[key];
+    const [gb, gk] = (lightGeo[key] ||= MAKE[key]()), c = new THREE.Color();
+    bulbs.forEach((m, b) => { m.geometry = gb; for (let i = 0; i < m.count; i++) m.setColorAt(i, c.set(L.bulbs[(L.bulbs.length > 2 ? i * 2 + b : b) % L.bulbs.length])); m.instanceColor.needsUpdate = true; });
+    marks.geometry = gk;
+    for (let i = 0; i < marks.count; i++) marks.setColorAt(i, c.set(L.mark[i % L.mark.length]));
+    marks.instanceColor.needsUpdate = true;
+    cast.set(L.cast);
+  }
+  setTheme('clear');
+
   return {
     group,
+    light: cast, // 바구니를 비추는 빛 색 (게임이 조명 풀로 켠다)
     floorY: FLOOR,
     update(t, { burn = 0.2 } = {}) {
       const f = 0.75 + Math.sin(t * 17) * 0.12 + Math.sin(t * 9.3) * 0.13;
@@ -104,8 +179,11 @@ export function create(opts = {}) {
       flame.scale.set(1, 0.8 + k * 1.6 * f, 1);
       halo.material.opacity = (0.25 + 0.5 * k) * f;
       inner.material.opacity = 0.04 + 0.1 * k * f;
+      const tw = Math.sin(t * L.speed); // 두 무리가 번갈아 반짝
+      bulbMats[0].color.setScalar(1.35 + tw * 0.5); bulbMats[1].color.setScalar(1.35 - tw * 0.5);
+      marks.material.color.setScalar(1.35 + Math.sin(t * L.speed * 0.5) * 0.2);
     },
-    setTheme() {},
+    setTheme, // 'clear' | 'rain' | 'snow' | 'christmas'
     colliders: [{ x: 0, z: 0, r: BASKET_R + 0.25 }],
     seats: [],
   };

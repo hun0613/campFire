@@ -129,6 +129,44 @@ export class Effects {
     }
   }
 
+  /** 🪄 지팡이 불꽃 (v1.29): 손끝에서 목표까지 살짝 휘어 날아가는 불덩이 + 꼬리 */
+  bolt(from, to, colorHex, T = 0.55) {
+    const color = new THREE.Color(colorHex);
+    this.emitters.push({ type: 'bolt', c: from.clone(), to: to.clone(), color, hi: color.clone().multiplyScalar(2.2), pale: color.clone().lerp(WHITE, 0.5).multiplyScalar(1.8), t: 0, dur: T, acc: 0, n: 0 });
+  }
+  /** 🔥 불씨 도깨비를 톡 쳤을 때 작은 불티 */
+  spark(pos, colorHex = '#ffb347') {
+    const c = new THREE.Color(colorHex).multiplyScalar(1.4);
+    for (let i = 0; i < 16; i++) {
+      const a = Math.random() * Math.PI * 2, sp = R(1, 2.2);
+      this.g.spawn({ x: pos.x, y: pos.y, z: pos.z, vx: Math.cos(a) * sp, vy: R(0.8, 2.2), vz: Math.sin(a) * sp, color: c, size: R(0.05, 0.1), life: R(0.3, 0.6), drag: 2, grav: 3 });
+    }
+  }
+  /** 🎆 지팡이 불꽃이 터질 때 (v1.29): 진짜 불꽃놀이처럼 동그란 국화 → 고리 → 안쪽 꽃 → 반짝반짝. type: 담은 가루 효과(무지개는 여러 색, 하트 · 별은 그 모양으로) */
+  burst(pos, colorHex, type = null, dist = 10) {
+    const z = Math.min(2.2, Math.max(1, dist / 9)), b = 0.6 + 0.45 * z; // 멀리서 터지면 불꽃을 굵고 밝게 (가까우면 하얗게 뭉치지 않게)
+    const color = new THREE.Color(colorHex), hsl = color.getHSL({});
+    const alt = new THREE.Color().setHSL((hsl.h + 0.9) % 1, Math.max(0.8, hsl.s), 0.58); // 고리 · 안쪽 꽃은 옆 색으로
+    const e = { type: 'burst', c: pos.clone(), color, hi: color.clone().multiplyScalar(b), pale: color.clone().lerp(WHITE, 0.4).multiplyScalar(b * 0.9), alt: alt.multiplyScalar(b), z, t: 0, dur: 2, acc: 0, n: 0,
+      rainbow: type === 'rainbow', shape: type === 'hearts' ? 2 : type === 'stars' ? 1 : 0 };
+    this.emitters.push(e);
+    this.g.spawn({ x: pos.x, y: pos.y, z: pos.z, color: e.pale, size: 2.2 * z, life: 0.18 }); // 번쩍 (한 번만, 부드럽게)
+    this.#shell(e, 64, 8.4, 5, 1.9);
+  }
+  /** 고르게 퍼지는 동그란 껍질: dirs 갈래마다 빛줄기(입자 len 개)로 뻗는다 */
+  #shell(e, dirs, speed, len, life, col = null) {
+    const c = e.c, tc = new THREE.Color(), turn = Math.random() * 6.28;
+    for (let i = 0; i < dirs; i++) {
+      const u = 1 - (2 * (i + 0.5)) / dirs, k = Math.sqrt(1 - u * u), a = i * 2.39996 + turn; // 황금각 → 빈틈없이 둥글게
+      if (e.rainbow) tc.setHSL(i / dirs, 1, 0.58).multiplyScalar(0.6 + 0.45 * e.z); else tc.copy(col || (i % 5 ? e.hi : e.pale));
+      for (let j = 0; j < len; j++) {
+        const tip = j === 0, sp = speed * (1 - j * 0.055);
+        this.g.spawn({ x: c.x, y: c.y, z: c.z, vx: Math.cos(a) * k * sp, vy: u * sp, vz: Math.sin(a) * k * sp, color: tc, drag: 2, grav: 1.1,
+          size: (tip ? (e.shape ? 0.3 : 0.22) : 0.13 - j * 0.014) * e.z, life: life * (1 - j * 0.07) * R(0.92, 1.08), shape: tip ? e.shape : 0, rot: 0 });
+      }
+    }
+  }
+
   /** 장작 팰 때 나무 조각 */
   chips(pos) {
     const cols = [new THREE.Color('#e2b77d'), new THREE.Color('#b98455'), new THREE.Color('#f3d4a0')];
@@ -181,6 +219,28 @@ export class Effects {
         return n;
       };
       switch (e.type) {
+        case 'bolt': { // 날아가는 불덩이: 머리에서 꼬리 불씨를 흘린다
+          const k = Math.min(1, e.t / e.dur), x = c.x + (e.to.x - c.x) * k, z = c.z + (e.to.z - c.z) * k;
+          const y = c.y + (e.to.y - c.y) * k + Math.sin(k * Math.PI) * 0.9;
+          const n = rate(260);
+          for (let i = 0; i < n; i++) this.g.spawn({ x: x + R(-0.06, 0.06), y: y + R(-0.06, 0.06), z: z + R(-0.06, 0.06), vx: R(-0.4, 0.4), vy: R(-0.2, 0.6), vz: R(-0.4, 0.4), color: i % 3 ? e.hi : e.pale, size: R(0.1, 0.22), life: R(0.25, 0.5), drag: 2 });
+          if (e.n++ % 2 === 0) this.g.spawn({ x, y, z, color: e.pale, size: 0.42, life: 0.08 });
+          break;
+        }
+        case 'burst': { // 🎆 첫 껍질 다음: 고리 → 안쪽 꽃 → 가장자리에서 반짝반짝
+          if (e.n === 0 && e.t > 0.14) {
+            e.n = 1;
+            const tilt = R(0.6, 0.95), yaw = Math.random() * 6.28, ct = Math.cos(tilt), st = Math.sin(tilt), cy = Math.cos(yaw), sy = Math.sin(yaw);
+            for (let i = 0; i < 72; i++) { const a = (i / 72) * Math.PI * 2, x = Math.cos(a) * 10.5, z = Math.sin(a) * 10.5;
+              this.g.spawn({ x: c.x, y: c.y, z: c.z, vx: x * ct * cy - z * sy, vy: x * st, vz: x * ct * sy + z * cy, color: i % 3 ? e.alt : e.pale, size: 0.15 * e.z, life: R(1.3, 1.6), drag: 2, grav: 0.8 }); }
+          }
+          if (e.n === 1 && e.t > 0.34) { e.n = 2; this.#shell(e, 36, 4.8, 2, 1.3, e.alt); }
+          if (e.t > 0.75 && e.t < 1.8) for (let i = rate(95); i > 0; i--) {
+            const u = R(-1, 1), k = Math.sqrt(1 - u * u), a = Math.random() * 6.28, r = R(2.6, 4.3);
+            this.g.spawn({ x: c.x + Math.cos(a) * k * r, y: c.y + u * r - e.t * 0.4, z: c.z + Math.sin(a) * k * r, vy: -0.5, color: i % 2 ? e.pale : e.alt, size: R(0.12, 0.26) * e.z, life: R(0.25, 0.5), shape: 1, spin: 3 });
+          }
+          break;
+        }
         case 'sparkle': {
           const n = rate(30);
           for (let i = 0; i < n; i++) {

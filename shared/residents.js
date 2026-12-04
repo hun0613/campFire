@@ -1,20 +1,20 @@
-// 캠핑장 주민 (NPC): 숲길 · 캠핑장 곳곳에서 저마다 할 일을 하는 사람들 (v1.22.0)
+// 캠핑장 주민 (NPC): 호수 산책로 · 캠핑장 곳곳에서 저마다 할 일을 하는 사람들 (v1.22.0)
 // - always: 늘 있는 주민 12명. 말을 걸면 하루 한 번 그 주민의 가루 1개, 주민 도장 1칸
 // - weather: 날씨 테마일 때만 (우중 · 설산/크리스마스). 만나면 「숨은 도장」
 // - night: 밤 11시 ~ 새벽 3시(한국 시각)에만. 만나면 「숨은 도장」
 // - comfort: 찻집 할머니. 마음을 고를 때마다 따뜻한 말 + ✦ 위로의 풍등 / ✦ 축하의 팡팡 가루
 // 서버(보상 · 거리 확인)와 화면(모습 · 대사)이 같은 목록을 쓴다. 걸어 다니는 주민의 위치도 시각으로 똑같이 계산한다
-import { curveAt, TRAIL, PITS, TENTS, HILL_BENCH, LAKE, POND, POWDER_COLORS, POWDER_EFFECTS, kstDay } from './config.js';
+import { curveAt, TRAIL, PITS, TENTS, HILL_BENCH, LAKE, WINDMILL, lakeShore, POWDER_COLORS, POWDER_EFFECTS, kstDay } from './config.js';
 
 export const RESIDENT_RANGE = 3.4;   // 이 안에서 말을 걸 수 있다
 export const STAMP_GOALS = [6, 12];  // 하루에 늘 있는 주민을 이만큼 만나면 ✦ 특별한 가루
 export const NIGHT_HOURS = [23, 3];  // 밤 주민이 나오는 시간 (한국 시각, 23시 ~ 새벽 3시 전)
 
-/** 숲길 위 u 지점에서 길 바깥쪽(캠핑장 반대쪽)으로 off m 떨어진 곳 */
+/** 호수 산책로 위 u 지점에서 길 바깥쪽(호수 반대쪽)으로 off m 떨어진 곳 */
 function onTrail(u, off = 0) {
   const [x, z] = curveAt(TRAIL.loop, u), [x2, z2] = curveAt(TRAIL.loop, u + 0.01);
   const l = Math.hypot(x2 - x, z2 - z), nx = -(z2 - z) / l, nz = (x2 - x) / l;
-  const s = x * nx + z * nz > 0 ? 1 : -1;
+  const s = (x - LAKE.x) * nx + (z - LAKE.z) * nz > 0 ? 1 : -1;
   return { x: x + s * nx * off, z: z + s * nz * off, ox: s * nx, oz: s * nz, tx: (x2 - x) / l, tz: (z2 - z) / l };
 }
 const face = (p, tx, tz) => Math.atan2(tx - p.x, tz - p.z);
@@ -24,14 +24,12 @@ const color = (name) => POWDER_COLORS.find((c) => c.name === name)?.hex || '#ffd
 function spot(u, off, ry) { const p = onTrail(u, off); return { x: +p.x.toFixed(2), z: +p.z.toFixed(2), ry: ry ?? Math.atan2(-p.ox, -p.oz) }; }
 
 // ---------------------------------------------------------------- 자리 계산
-const reed = spot(1.0, 2.1, null); reed.ry = Math.atan2(1, 0.1); // 갈대밭 쪽(바깥)을 향해 카메라를 든다
-const kochia = spot(7.2, 2.7); kochia.ry = face(kochia, -12, -104); // 숲 너머 풍차를 올려다본다
-const daisy = spot(12.8, 2.5); daisy.ry = Math.atan2(-1, 0.2); // 꽃밭(바깥) 쪽으로 쪼그려 앉는다
-const muhly = spot(19.2, 2.6); muhly.ry = Math.atan2(-0.13, -0.99); // 길을 보며 벤치에서 책
-const bridge = { x: 76.6, z: -23.6 }; bridge.ry = face(bridge, POND.x, POND.z); // 다리 옆에서 연못 풍경을 그린다
-const lakeA = Math.atan2(-0.75, 0.66); // 호수 가운데에서 북서쪽 물가 (숲길 쪽 데크 서쪽 옆)
-const lake = { x: +(LAKE.x + Math.sin(lakeA) * (LAKE.rx + 0.9)).toFixed(2), z: +(LAKE.z + Math.cos(lakeA) * (LAKE.rz + 0.9)).toFixed(2) };
-lake.ry = face(lake, LAKE.x, LAKE.z);
+const reed = spot(21.6, 2.1); // 갈대 사이로 호수를 향해 카메라를 든다
+const kochia = spot(18.2, 2.7); kochia.ry = face(kochia, WINDMILL.x, WINDMILL.z); // 숲 너머 풍차를 올려다본다
+const daisy = spot(8.6, 2.5); daisy.ry += Math.PI; // 꽃밭(바깥) 쪽으로 쪼그려 앉는다
+const muhly = spot(14.6, 2.6); // 길 너머 호수를 보며 벤치에서 책
+const bridge = spot(0.62, 2.4); bridge.ry = face(bridge, LAKE.x + 20, LAKE.z); // 다리 옆에서 호수를 그린다
+const [lx, lz] = lakeShore(1.28, 0.9), lake = { x: +lx.toFixed(2), z: +lz.toFixed(2) }; lake.ry = face(lake, LAKE.x, LAKE.z - 8); // 데크 서쪽 물가에서 낚시
 const hill = { x: +(HILL_BENCH.x + 2.4).toFixed(2), z: +(HILL_BENCH.z - 1.6).toFixed(2) }; hill.ry = 1.9; // 언덕 위, 달이 뜬 쪽 하늘
 const g = pitOf('ts3'), m = pitOf('tn2');
 const guitar = { x: g.x + 4.4, z: g.z, ry: -Math.PI / 2 };        // 남쪽 4번 모닥불 동쪽 통나무
@@ -46,7 +44,7 @@ const night = pitOf('ts1'); const nightSpot = { x: night.x + 4.4, z: night.z, ry
 // ---------------------------------------------------------------- 주민 목록
 // look: 캐릭터 모습 · pose: 몸짓 (src/residents.js) · powder: 주는 가루 (효과 id, 색 이름) · lines: 대사 (매번 하나씩)
 export const RESIDENTS = [
-  // ---------- 🌲 숲길 (8)
+  // ---------- 🌊 호수 산책로 (8)
   {
     id: 'photo', kind: 'always', area: 'trail', name: '하루', title: '갈대밭 사진가', icon: '📷', ...reed, pose: 'photo', clear: 2.6,
     look: { skin: '#f3cfae', hair: '#3a2a22', shirt: '#4f6d8f', pants: '#2f3545', hat: 'cap' },
@@ -81,7 +79,7 @@ export const RESIDENTS = [
     gift: '꽃 대신 이거 줄게! 하트 가루야',
   },
   {
-    id: 'walker', kind: 'always', area: 'trail', name: '솔', title: '강아지와 산책하는 사람', icon: '🐕', pose: 'walker', walk: { from: 14.75, to: 16.25, off: 0.55, speed: 0.85 },
+    id: 'walker', kind: 'always', area: 'trail', name: '솔', title: '강아지와 산책하는 사람', icon: '🐕', pose: 'walker', walk: { from: 4.5, to: 7.1, off: 0.55, speed: 0.85 },
     look: { skin: '#f6d2b5', hair: '#5a3a2a', shirt: '#e98fa6', pants: '#3d4a6b', hat: 'beanie' },
     powder: ['hearts', '진홍빛'],
     lines: {
@@ -174,7 +172,7 @@ export const RESIDENTS = [
     look: { skin: '#e9be98', hair: '#3a3a3a', shirt: '#5f7a4a', pants: '#3d3a30', hat: 'cap' },
     powder: null, // 무작위 가루
     lines: {
-      base: ['장작은 동쪽 통나무에서 패요. 꾹 누르면 계속 패져요.', '숲길 한 바퀴 돌아봤어요? 주민들이 다들 반가워할 거예요.', '불 앞에선 아무 말 안 해도 괜찮아요. 다들 그러러 와요.', '모닥불에 앉아서 숫자키를 누르면 가루를 뿌려요. 색이 바뀌어요.'],
+      base: ['장작은 동쪽 통나무에서 패요. 꾹 누르면 계속 패져요.', '호수 한 바퀴 돌아봤어요? 주민들이 다들 반가워할 거예요.', '불 앞에선 아무 말 안 해도 괜찮아요. 다들 그러러 와요.', '모닥불에 앉아서 숫자키를 누르면 가루를 뿌려요. 색이 바뀌어요.'],
       rain: ['비 오는 날엔 천막 있는 모닥불이 좋아요. 다 덮어 놨어요.'],
       snow: ['길 미끄러워요. 천천히 다녀요.'],
     },

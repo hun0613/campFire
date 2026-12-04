@@ -200,10 +200,10 @@ export const UI = {
   },
 
   /** 인벤토리 칸: 같은 가루는 한 칸에, 오른쪽 아래에 개수 */
-  powderGrid(list, cls = '') {
+  powderGrid(list, cls = '', pick = null) { // pick: 🪄 지팡이에 담을 가루를 고르는 가방 (고른 칸의 key)
     return `<div class="inv-grid${cls ? ' ' + cls : ''}">${groupPowders(list).map((g) => {
       const p = g.p, n = g.idxs.length, L = powderLabel(p);
-      return `<div class="inv-slot${p.legend ? ' legend' : ''}" title="${esc(p.name)}${n > 1 ? ` × ${n}` : ''}">${powderIco(p, 'inv-ico')}<span class="inv-name"><b>${esc(L.kind)}</b><small>${esc(L.sub)}</small></span>${n > 1 ? `<b class="inv-n">${n}</b>` : ''}</div>`;
+      return `<div class="inv-slot${p.legend ? ' legend' : ''}${pick != null && pick === g.key ? ' sel' : ''}"${pick != null ? ` data-g="${esc(g.key)}"` : ''} title="${esc(p.name)}${n > 1 ? ` × ${n}` : ''}">${powderIco(p, 'inv-ico')}<span class="inv-name"><b>${esc(L.kind)}</b><small>${esc(L.sub)}</small></span>${n > 1 ? `<b class="inv-n">${n}</b>` : ''}</div>`;
     }).join('')}</div>`;
   },
 

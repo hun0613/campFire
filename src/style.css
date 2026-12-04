@@ -229,7 +229,7 @@ body.touch .floater { font-size: 13px; }
 
 /* ---------- 길 안내 ---------- */
 #mapPanel { top: 74px; right: 16px; padding: 6px; border-radius: 20px; }
-#minimap { display: block; width: 230px; height: 188px; border-radius: 14px; } /* 숲길까지 (v1.19) */
+#minimap { display: block; width: 230px; height: auto; border-radius: 14px; } /* 호수 산책로까지 (v1.30): 높이는 맵 비율대로 */
 .q-dir { margin-top: 6px; padding-top: 6px; border-top: 2px dashed #ead5ad; font-size: 13.5px; }
 .beacon {
   display: flex; flex-direction: column; align-items: center; gap: 1px; pointer-events: none;
@@ -323,7 +323,7 @@ body.touch .quest { font-size: 12.5px; max-width: 210px; }
 body.touch .q-dir { font-size: 12px; }
 body.touch #topright { top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); font-size: 13px; padding: 5px 6px 5px 12px; }
 body.touch #mapPanel { display: block; top: calc(max(10px, env(safe-area-inset-top)) + 50px); right: max(10px, env(safe-area-inset-right)); padding: 4px; border-radius: 16px; }
-body.touch #minimap { width: 150px; height: 122px; border-radius: 12px; }
+body.touch #minimap { width: 180px; height: auto; border-radius: 12px; }
 body.touch #bottom { bottom: calc(150px + env(safe-area-inset-bottom)); width: calc(100vw - 20px); }
 body.touch .pill { font-size: 14.5px; padding: 8px 14px; white-space: normal; text-align: center; max-width: 100%; }
 body.touch #powders { flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 260px); min-width: 180px; }
@@ -1094,6 +1094,7 @@ body.touch .beacon.on .b-sub { display: none; }
 .gb-tag small { display: none; }
 .label-dim { opacity: .14 !important; }
 .nametag.npc { transition: opacity .3s; }
+.char-label.faraway { visibility: hidden; }
 
 /* ---------- 😊 감정 표현 ---------- */
 /* 머리 위 이모지: 라벨(말풍선 · 이름표) 맨 위에 자리를 차지하지 않고 떠오른다 */
@@ -1138,8 +1139,10 @@ body.touch.chat-open .emote-item:active { background: rgba(255, 248, 232, .18); 
    감정 표현 이모지 말고 버튼에는 이모지를 쓰지 않는다 (아이콘은 src/icons.js)
    ================================================================ */
 /* 나무판 색(--wood-*) · 새김 색(--engrave*) · 나뭇결(--grain)은 src/tokens.css */
-.ico { width: 1.18em; height: 1.18em; flex: none; vertical-align: -0.2em; overflow: visible;
-  filter: drop-shadow(0 1px 0 var(--engrave-hi)) drop-shadow(0 -0.6px 0 rgba(70, 38, 14, .45)); }
+.ico { width: 1.18em; height: 1.18em; flex: none; vertical-align: -0.2em; overflow: visible; }
+.ico .i-lip { color: var(--engrave-hi); }                       /* 새긴 홈 아래쪽 밝은 턱 */
+.ico .i-floor { color: color-mix(in srgb, currentColor 74%, #dba468); } /* 파낸 바닥: 벽 그늘보다 조금 밝은 나무 */
+.ico .i-shade { fill: var(--engrave-shade); }                   /* 홈 안쪽에 드리운 그늘 */
 
 /* 공통 나무판 */
 .icon-btn, .emote-btn, .chat-send, .chat-close, body.touch .chat-toggle, .bag-btn, .mm-go, .gb-flip, .btn, .shop-buy,
@@ -1615,10 +1618,320 @@ body.touch .bag-btn.pet-btn { left: calc(198px + env(safe-area-inset-left)); bot
 .pet-switch input:disabled + .pet-switch-ui { opacity: .5; }
 .pet-switch b { display: block; font-size: 14.5px; font-weight: normal; }
 .pet-switch small { display: block; font-size: 11.5px; color: var(--brown-2); line-height: 1.4; }
-.pet-btn.hunting::after { content: '🪓'; position: absolute; left: -6px; top: -8px; font-size: 14px; }
+.pet-btn.hunting::after { content: '🪓'; position: absolute; left: -3px; bottom: -4px; font-size: 11px; }
 .pet-btn { position: fixed; }
 /* 🔔 입장 화면 알림 동의 */
 .join-push { display: flex; align-items: flex-start; gap: 8px; margin: 14px 2px 0; text-align: left; cursor: pointer; color: var(--brown); }
 .join-push input { margin-top: 3px; width: 17px; height: 17px; accent-color: var(--orange-2); flex: none; }
 .join-push b { display: block; font-size: 14.5px; font-weight: normal; }
 .join-push small { display: block; font-size: 12px; color: var(--brown-2); line-height: 1.45; }
+
+/* ---------- 🪄 통합 가방 · 마법 지팡이 (v1.29) ---------- */
+.bag-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+.bag-stat { background: rgba(255, 255, 255, .75); border-radius: 12px; padding: 6px 4px 5px; text-align: center; line-height: 1.2; }
+.bag-stat .e { font-size: 18px; display: block; }
+.bag-stat b { font-size: 16px; font-weight: normal; color: var(--brown); }
+.bag-stat small { display: block; font-size: 11px; color: var(--brown-2); }
+.bag-sec { font-size: 14px; margin: 4px 0 6px; color: var(--brown); }
+.bag-sec small { font-size: 12px; color: var(--brown-2); margin-left: 4px; }
+.bag-wand { display: flex; align-items: center; gap: 10px; background: rgba(255, 255, 255, .75); border-radius: 12px; padding: 8px 10px; margin-bottom: 10px; font-size: 13px; line-height: 1.45; color: var(--brown-2); }
+.bag-wand .wn { font-size: 22px; color: var(--brown); white-space: nowrap; }
+.bag-wand .wn b { font-size: 17px; font-weight: normal; margin-left: 2px; }
+.bag-wand .wt { flex: 1; min-width: 0; }
+.bag-wand .wt b { color: var(--orange-2); font-weight: normal; }
+.bag-wand button.btn { flex: none; width: auto; min-width: 0; margin: 0; font: inherit; font-size: 14px; padding: 7px 11px; border-radius: 12px; cursor: pointer; white-space: nowrap; }
+.bag-wand button small { font-size: 11px; opacity: .7; }
+.bag-list .inv-slot[data-g] { cursor: pointer; }
+.bag-list .inv-slot.sel { box-shadow: 0 0 0 3px var(--orange), 0 0 12px rgba(255, 150, 60, .5); }
+.bag-list .inv-slot.sel::after { content: '🪄'; position: absolute; left: -4px; top: -8px; font-size: 14px; }
+.bag-list .inv-slot { position: relative; }
+
+/* 🔥 불씨 도깨비 체력 게이지 (v1.29) */
+.sp-hp { display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none; opacity: 0; transform: translateY(4px); transition: opacity .2s, transform .2s; }
+.sp-hp.on { opacity: 1; transform: none; }
+.sp-hp-name { font-size: 12.5px; line-height: 1; color: #fff4e0; text-shadow: 0 1px 2px rgba(60, 20, 0, .8); white-space: nowrap; }
+.sp-hp-bar { position: relative; width: 84px; height: 11px; border-radius: 999px; background: rgba(40, 20, 10, .6); border: 2px solid #fff3dc; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); overflow: hidden; }
+.sp-hp-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; border-radius: 999px; background: linear-gradient(90deg, #ff7a2a, #ffc24a); transition: width .25s ease-out; }
+.sp-hp-bar::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent calc(33.3% - 1px), #fff3dc calc(33.3% - 1px) 33.3%, transparent 33.3%, transparent calc(66.6% - 1px), #fff3dc calc(66.6% - 1px) 66.6%, transparent 66.6%); opacity: .8; }
+.sp-hp.low .sp-hp-bar i { background: linear-gradient(90deg, #ff3b3b, #ff7a4a); }
+.sp-hp.shake { animation: spHpShake .35s ease-out; }
+@keyframes spHpShake { 20% { transform: translateX(-4px); } 45% { transform: translateX(4px); } 70% { transform: translateX(-2px); } }
+
+/* ---------- 🎒 통합 가방 칸 (v1.29) ---------- */
+.bag-panel { width: min(372px, calc(100vw - 32px)); max-height: min(70vh, 560px); }
+body.touch .bag-panel { width: min(360px, calc(100vw - 32px)); }
+.bag-head small { display: block; margin: 3px 0 0; font-size: 12.5px; }
+.bag-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.bslot { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 2px; min-height: 76px; padding: 7px 3px 6px; border: 0; border-radius: 13px; cursor: pointer;
+  font: inherit; color: var(--brown); background: rgba(255, 255, 255, .8); box-shadow: inset 0 0 0 2px var(--cream-2, #f1dfba); }
+.bslot:hover { background: #fff; }
+.bslot.cur { box-shadow: inset 0 0 0 3px var(--orange); background: #fff7ec; }
+.bslot.dim .bs-ico { opacity: .4; filter: grayscale(.6); }
+.bslot.legend { background: linear-gradient(160deg, #fff6d8, #fde9ff); }
+.bs-ico { font-size: 24px; line-height: 30px; height: 30px; }
+.bslot .bs-pw { width: 30px; height: 30px; }
+.bs-name { font-size: 11.5px; line-height: 1.2; text-align: center; word-break: keep-all; }
+.bs-sub { font-size: 10px; line-height: 1.1; color: var(--brown-2); }
+.bs-n { position: absolute; right: 5px; top: 4px; font-size: 12px; font-weight: 800; color: var(--brown); }
+.bs-tag { position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%); font-style: normal; font-size: 9.5px; white-space: nowrap; padding: 1px 6px; border-radius: 999px; background: var(--orange); color: #fff; }
+.bslot.on, .bslot.sel { margin-bottom: 4px; }
+.bs-dot { position: absolute; left: 6px; top: 6px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #fff; }
+.bag-detail { margin-top: 12px; padding: 10px 12px; border-radius: 13px; background: rgba(255, 255, 255, .8); font-size: 14px; line-height: 1.45; color: var(--brown); }
+.bag-detail:empty { display: none; }
+.bag-detail small { color: var(--brown-2); font-size: 12px; }
+.bag-detail p { margin: 4px 0 0; font-size: 12.5px; color: var(--brown-2); }
+.bag-detail p b { color: var(--orange-2); font-weight: normal; }
+.bd-btns { display: flex; gap: 6px; margin-top: 8px; }
+.bd-btns .btn { margin: 0; width: 100%; font-size: 15px; padding: 9px 0; border-radius: 12px; }
+.bd-btns .btn small { font-size: 11px; opacity: .75; }
+
+/* ---------- ⚔️ 데미지 숫자 (v1.29) ---------- */
+.dmg-num { display: block; font-size: 34px; font-weight: 900; line-height: 1; color: #ffd84a; white-space: nowrap; letter-spacing: -.5px;
+  text-shadow: 2px 0 0 #6a1f08, -2px 0 0 #6a1f08, 0 2px 0 #6a1f08, 0 -2px 0 #6a1f08, 2px 2px 0 #6a1f08, -2px 2px 0 #6a1f08, 2px -2px 0 #6a1f08, -2px -2px 0 #6a1f08, 0 4px 0 #6a1f08, 0 0 14px rgba(255, 110, 30, .9); animation: dmgUp 1s linear forwards; }
+.dmg-num.crit { font-size: 46px; color: #ff5a3a; text-shadow: 2px 0 0 #fff3d0, -2px 0 0 #fff3d0, 0 2px 0 #fff3d0, 0 -2px 0 #fff3d0, 2px 2px 0 #fff3d0, -2px 2px 0 #fff3d0, 2px -2px 0 #fff3d0, -2px -2px 0 #fff3d0, 0 4px 0 #8a1010, 0 0 16px rgba(255, 60, 30, 1); }
+.dmg-num.other { font-size: 24px; color: #ffe9a8; }
+body.touch .dmg-num { font-size: 28px; } body.touch .dmg-num.crit { font-size: 38px; }
+@keyframes dmgUp {
+  0% { transform: translate(0, 6px) scale(.5); opacity: 0; }
+  10% { transform: translate(calc(var(--dx) * .3), -10px) scale(1.3); opacity: 1; }
+  25% { transform: translate(calc(var(--dx) * .5), -18px) scale(1); opacity: 1; }
+  70% { transform: translate(calc(var(--dx) * .85), -34px) scale(1); opacity: 1; }
+  100% { transform: translate(var(--dx), -46px) scale(.95); opacity: 0; }
+}
+
+
+
+/* ---------- 📱 모바일 RPG 버튼 묶음 (v1.29) ---------- */
+.rpg-btn { display: none; }
+body.touch .rpg-btn { display: flex; position: fixed; z-index: 7; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0;
+  border-radius: 50%; border: 2px solid var(--wood-edge, #a77846); color: var(--engrave, #5b3a1e); font: inherit; touch-action: none; -webkit-tap-highlight-color: transparent;
+  background: var(--grain, none), linear-gradient(180deg, var(--wood-hi, #f6dcae), var(--wood, #e9c58e) 55%, var(--wood-lo, #d6a96a));
+  box-shadow: inset 0 1px 0 rgba(255, 246, 224, .8), 0 3px 0 var(--wood-edge, #a77846), 0 6px 14px rgba(0, 0, 0, .3); opacity: .94; }
+body.touch .rpg-btn.hidden { display: none; }
+body.touch .rpg-btn.press, body.touch .rpg-btn:active { transform: translateY(3px) scale(.95); box-shadow: inset 0 1px 0 rgba(255, 246, 224, .8), 0 1px 0 var(--wood-edge, #a77846); }
+body.touch .rpg-btn .r-ico { font-size: 24px; line-height: 1; display: flex; }
+body.touch .rpg-btn .r-ico .ico { width: 26px; height: 26px; }
+body.touch .rpg-btn .r-lab { font-size: 10.5px; line-height: 1; white-space: nowrap; max-width: 60px; overflow: hidden; text-overflow: ellipsis; }
+body.touch .rpg-btn .r-n { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: var(--engrave, #5b3a1e); color: #fff1d8; font-size: 11px; line-height: 18px; font-weight: 800; }
+body.touch .rpg-btn .r-dot { position: absolute; left: -2px; top: -2px; width: 13px; height: 13px; border-radius: 50%; border: 2px solid #fff8e8; display: none; }
+/* 큰 버튼(#actionBtn, 오른쪽 아래) 둘레: 💬 상호작용 왼쪽 위 · 🦘 점프 왼쪽 · 🪄 지팡이 위 */
+body.touch .rpg-ctx { width: 66px; height: 66px; right: calc(106px + env(safe-area-inset-right)); bottom: calc(92px + env(safe-area-inset-bottom)); }
+body.touch .rpg-jump { width: 54px; height: 54px; right: calc(118px + env(safe-area-inset-right)); bottom: calc(24px + env(safe-area-inset-bottom)); }
+body.touch .rpg-cast { width: 56px; height: 56px; right: calc(34px + env(safe-area-inset-right)); bottom: calc(124px + env(safe-area-inset-bottom)); }
+body.touch .rpg-cast .r-ico { font-size: 26px; }
+/* 공격 모드: 큰 버튼을 붉게 */
+body.touch.rpg-attack #actionBtn { background: var(--grain, none), linear-gradient(180deg, #ffb08a, #f0784e 55%, #d65a35); border-color: #9a3a1c; color: #fff4e6; }
+body.touch.rpg-attack #actionBtn .a-label { text-shadow: 0 1px 0 rgba(90, 20, 0, .5); }
+body.touch.rpg-attack #actionBtn .a-icon { font-size: 34px; }
+/* 오른쪽 위 세로 줄: 🎒 가방 · ⚔️ 장비 · 🐾 펫 (메뉴 아래) */
+body.touch .bag-btn:not(.pet-btn) { left: auto !important; right: calc(14px + env(safe-area-inset-right)); bottom: auto; top: calc(194px + env(safe-area-inset-top)); width: 44px; height: 44px; }
+body.touch .bag-btn.pet-btn { left: auto !important; right: calc(14px + env(safe-area-inset-right)); bottom: auto !important; top: calc(246px + env(safe-area-inset-top)); width: 44px; height: 44px; }
+body.touch .bag-panel { left: auto; right: calc(66px + env(safe-area-inset-right)); top: calc(142px + env(safe-area-inset-top)); bottom: auto; max-height: calc(100vh - 300px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+body.touch.chat-open .rpg-btn { display: none; }
+body.calm .rpg-btn { opacity: .07; transition: opacity 1.8s ease; }
+
+.bag-tabs { display: flex; gap: 4px; margin: 6px 0 8px; }
+.bag-tabs .ex-tab { flex: 1; min-width: 0; font-size: 13px; padding: 6px 2px; white-space: nowrap; }
+.bag-tabs .ex-tab kbd { font-size: 10px; padding: 0 4px; margin-left: 2px; }
+body.touch .bag-panel { width: min(320px, calc(100vw - 84px - env(safe-area-inset-left) - env(safe-area-inset-right))); }
+body.touch .bag-grid { grid-template-columns: repeat(3, 1fr); }
+
+/* ---------- 📱 모바일 자리 정리 (v1.29): 좁은 휴대폰(360px)에서도 서로 겹치지 않게 ----------
+   세로: 오른쪽 위 메뉴 → ⚔️ 장비 · 🎒 가방 · 🐾 펫 → 원형 레이더 순서로 내려오고, 안내 문구는 오른쪽 아래 버튼 묶음보다 위 */
+body.touch { --rt: max(10px, env(safe-area-inset-top)); --rr: max(8px, env(safe-area-inset-right)); --rb: env(safe-area-inset-bottom); }
+/* 맨 위 한 줄: [상태] ······ 🐾 펫 · 🎒 가방 · ☰ 메뉴 */
+body.touch .bag-btn:not(.pet-btn), body.touch .bag-btn.pet-btn { width: 36px; height: 36px; top: var(--rt); border-radius: 12px; }
+body.touch .bag-btn:not(.pet-btn) { right: calc(var(--rr) + 40px); }
+body.touch .bag-btn.pet-btn { right: calc(var(--rr) + 120px); }
+body.touch #radar { top: calc(var(--rt) + 76px); }
+body.touch .bag-panel { right: var(--rr); top: calc(var(--rt) + 44px); max-height: calc(100vh - 60px - var(--rt) - var(--rb)); z-index: 9; }
+body.touch:not(.dock-open) #mapPanel, body.touch #mapPanel { right: var(--rr); top: calc(var(--rt) + 76px); }
+body.touch #topright { z-index: 8; }
+body.touch #topright .icon-btn { width: 36px; height: 36px; border-radius: 12px; }
+body.touch:not(.dock-open) #topright { padding: 0; border: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+body.touch:not(.dock-open) #topright > :not(.dock-toggle):not(#shareBtn) { display: none !important; }
+/* ☰ 메뉴: 버튼 아래로 이름이 적힌 카드가 열린다 */
+body.touch.dock-open #topright { top: calc(var(--rt) + 46px); display: grid; grid-template-columns: repeat(3, 72px); gap: 10px; padding: 14px; border: 2px solid #f1dfba; border-radius: 20px; background: rgba(255, 248, 232, .98); opacity: 1; }
+body.touch.dock-open #topright .dock-toggle { position: absolute; top: -50px; right: -2px; }
+body.touch.dock-open #topright .icon-btn:not(.dock-toggle):not(.hidden) { width: 72px; height: 64px; border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; }
+body.touch.dock-open #topright .icon-btn:not(.dock-toggle)::after { font-size: 12px; line-height: 1; white-space: nowrap; }
+#mapToggle::after { --l: '지도'; } #topright .install-btn::after { --l: '앱 설치'; } #shareBtn::after { --l: '친구 초대'; } #gfxBtn::after { --l: '화질'; } #soundBtn::after { --l: '소리'; } #helpBtn::after { --l: '도움말'; }
+body.touch.dock-open #topright .icon-btn:not(.dock-toggle)::after { content: var(--l); }
+body.touch:not(.dock-open) #topright:has(#shareBtn.pulse) .dock-toggle { animation: sharePulse 1.1s ease-in-out infinite; }
+body.touch.dock-open #radar { display: none; }
+/* 상태: 장작 · 코인 · 접속자 한 줄 + 할 일 한 줄 (누르면 펼쳐진다) */
+body.touch #status { padding: 0; border: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+body.touch #status > * { pointer-events: auto; }
+body.touch .wood-row { height: 36px; box-sizing: border-box; padding: 0 10px; gap: 6px; border-radius: 13px; background: rgba(255, 248, 232, .93); border: 2px solid #f1dfba; }
+body.touch .wood-num small, body.touch .dots:not(:has(.on)) { display: none; }
+body.touch .wood-num b { font-size: 17px; }
+body.touch .wood-icon { font-size: 16px; }
+body.touch .wood-row .coin-num { margin: 0; padding: 0; background: none; font-size: 15px; white-space: nowrap; }
+body.touch .wood-row .online-dot { width: 7px; height: 7px; margin: 0 -3px 0 1px; flex: none; }
+body.touch .wood-row #online { font-size: 13px; }
+body.touch .wood-row:has(.dots .on) :is(.online-dot, #online) { display: none; }
+@media (max-width: 340px) { body.touch .wood-row :is(.online-dot, #online) { display: none; } }
+/* 할 일: 부탁 이름과 진행 → 지금 할 일 순서의 작은 카드 */
+body.touch .quest { margin: 0; display: flex; flex-direction: column; gap: 5px; box-sizing: border-box; width: max-content; max-width: 216px; padding: 8px 11px; border-radius: 13px; background: rgba(255, 248, 232, .9); border: 2px solid #f1dfba; color: var(--brown-2); font-size: 12px; line-height: 1.35; white-space: normal; overflow: visible; }
+body.touch .quest:not(:has(.q-lumi, .q-main:not(:empty))), body.touch .q-main:empty { display: none; }
+body.touch .q-main { word-break: keep-all; }
+body.touch .q-lumi { order: -1; margin: 0; padding: 0; border: 0; font-size: 13px; min-width: 150px; }
+body.touch .q-lumi em { display: none; }
+body.touch .q-lumi i { margin-top: 3px; }
+body.touch.quest-open .q-dir { margin: 0; padding: 5px 0 0; border-top-width: 1px; white-space: normal; }
+@media (orientation: portrait) {
+  body.touch #toasts { left: 10px; right: 10px; }
+  body.touch:not(.seated) #bottom { bottom: calc(208px + var(--rb)); flex-flow: row wrap; justify-content: center; }
+  body.touch:not(.seated) .chat-toggle { left: calc(16px + env(safe-area-inset-left)); bottom: calc(150px + var(--rb)); }
+  body.touch:not(.seated):not(.chat-open) #chat { bottom: calc(268px + var(--rb)); }
+}
+/* 가로: 장비 · 가방 · 펫은 메뉴 왼쪽에 가로로, 안내 문구와 채팅은 조이스틱과 버튼 묶음 사이 */
+@media (orientation: landscape) {
+  body.touch #radar { top: calc(var(--rt) + 44px); }
+  body.touch #toasts { left: 222px; right: 226px; }
+  body.touch:not(.seated) #bottom { width: auto; max-width: calc(100vw - 390px); }
+  body.touch:not(.seated):not(.chat-open) #chat { left: calc(200px + env(safe-area-inset-left)); right: auto; bottom: calc(76px + var(--rb)); width: min(240px, calc(100vw - 390px)); }
+}
+
+/* ---------- 🎯 지팡이 조준 · 담긴 가루 (v1.29) ---------- */
+#aimCross { position: fixed; z-index: 8; width: 0; height: 0; pointer-events: none; --aim: #ff8a2a; }
+#aimCross.hidden { display: none; }
+#aimCross i { position: absolute; left: -23px; top: -23px; width: 46px; height: 46px; box-sizing: border-box; border-radius: 50%; border: 3px solid var(--aim); box-shadow: 0 0 0 2px rgba(255, 255, 255, .85), inset 0 0 0 2px rgba(255, 255, 255, .6), 0 0 18px var(--aim); animation: aimIn .18s ease-out; }
+#aimCross i::before { content: ''; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px var(--aim); }
+@keyframes aimIn { from { transform: scale(1.7); opacity: 0; } }
+#aimCross span { position: absolute; bottom: 32px; left: 0; transform: translateX(-50%); white-space: nowrap; font-size: 12.5px; color: #fff8e8; background: rgba(40, 24, 12, .72); border-radius: 999px; padding: 3px 10px; }
+#wandChip { position: fixed; z-index: 6; right: calc(50% + 64px); bottom: 22px; height: 44px; display: flex; align-items: center; gap: 7px; padding: 0 14px; border-radius: 16px; border: 2px solid var(--wood-edge); color: var(--engrave); font: inherit; font-size: 14px; cursor: pointer;
+  background: var(--grain), linear-gradient(180deg, var(--wood-hi), var(--wood) 55%, var(--wood-lo)); box-shadow: inset 0 1px 0 rgba(255, 246, 224, .8), 0 2px 0 var(--wood-edge); }
+#wandChip.hidden, #wandPick.hidden, body.seated #wandChip, body.chat-open.touch #wandChip, body.touch.chat-open #wandPick { display: none; }
+#wandChip .wc-n { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-ico { font-size: 20px; line-height: 1; }
+#wandPick { position: fixed; z-index: 9; right: calc(50% + 64px); bottom: 76px; width: 260px; max-height: min(52vh, 380px); overflow-y: auto; box-sizing: border-box; padding: 12px; border-radius: 18px; border: 3px solid #f1dfba; background: rgba(255, 248, 232, .98); color: var(--brown); box-shadow: var(--shadow); }
+.wp-head { display: block; font-size: 15px; font-weight: normal; margin: 0 2px 8px; }
+.wp-list { display: grid; gap: 5px; }
+.wp-list button { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 4px 10px; border-radius: 12px; border: 2px solid transparent; background: #fff; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.wp-list button.on { border-color: var(--orange); background: #fff1dc; }
+.wp-list small { margin-left: auto; color: var(--brown-2); }
+#wandPick p { margin: 8px 2px 0; font-size: 12.5px; color: var(--brown-2); }
+body.calm #wandChip { opacity: .07; transition: opacity 1.8s ease; }
+@media (max-width: 640px) { body:not(.touch) #wandChip { right: 152px; } body:not(.touch) #wandChip .wc-n { display: none; } body:not(.touch) #wandPick { right: 16px; } }
+/* 휴대폰: 🪄 버튼 왼쪽 위 작은 동그라미 */
+body.touch #wandChip { width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 50%; right: calc(101px + env(safe-area-inset-right)); bottom: calc(163px + var(--rb)); z-index: 7; }
+body.touch #wandPick { right: calc(16px + env(safe-area-inset-right)); bottom: calc(212px + var(--rb)); width: min(270px, calc(100vw - 32px)); max-height: 44vh; }
+@media (orientation: landscape) { body.touch #wandPick { right: calc(186px + env(safe-area-inset-right)); bottom: 12px; max-height: calc(100vh - 90px); } }
+#wandChip .pico, #wandPick .pico { width: 30px; height: 30px; }
+#wandPick .wp-ico { width: 30px; text-align: center; }
+
+/* ---------- 🪵 새긴 아이콘으로 통일 (v1.29) ---------- */
+.ex-tab { background: var(--grain), linear-gradient(180deg, var(--wood-hi), var(--wood) 60%, var(--wood-lo)); color: var(--engrave); text-shadow: 0 1px 0 var(--engrave-hi);
+  box-shadow: inset 0 0 0 1px var(--wood-edge), inset 0 2px 0 rgba(255, 255, 255, .8); }
+.ex-tab.on { background: var(--grain), linear-gradient(180deg, #d9ab70, #e9c58e); color: #5b3719; text-shadow: 0 1px 0 rgba(255, 240, 210, .6);
+  box-shadow: inset 0 0 0 1px var(--wood-deep), inset 0 3px 5px rgba(90, 50, 15, .35); }
+/* 공격 버튼: 붉은 나무에 새긴 느낌 */
+body.touch.rpg-attack #actionBtn { color: #6b1f0a; --engrave-hi: rgba(255, 216, 190, .75); }
+body.touch.rpg-attack #actionBtn .a-label { text-shadow: 0 1px 0 var(--engrave-hi); }
+body.touch .rpg-btn .r-ico .ico { width: 28px; height: 28px; }
+body.touch .pet-btn-ico .ico, .pet-btn-ico .ico { width: 23px; height: 23px; }
+body.touch .bag-btn > .ico { width: 23px; height: 23px; }
+#wandChip .wp-ico, #wandPick .wp-ico { display: inline-flex; align-items: center; justify-content: center; }
+#wandChip .wp-ico .ico, #wandPick .wp-ico .ico { width: 24px; height: 24px; }
+#wandChip .wc-w { display: inline-flex; align-items: center; gap: 4px; }
+.bs-ico { display: inline-flex; align-items: center; justify-content: center; color: var(--engrave); }
+.bs-ico .ico { width: 30px; height: 30px; }
+.pc-ico { color: var(--engrave); }
+.pc-ico .ico { width: 20px; height: 20px; }
+body.touch .q-lumi em, .q-lumi em { font-style: normal; }
+/* ① 동작: 큰 버튼 둘레 아치. 자리(--ax · --ay)와 크기(--as)는 main.js layoutArc 가 정한다 */
+body.touch:not(.seated) :is(.arc.arc, #wandChip.socket) { position: fixed; left: auto; top: auto; margin: 0; padding: 0; box-sizing: border-box; width: var(--as) !important; height: var(--as) !important; min-width: 0; border-radius: 50% !important;
+  right: calc(var(--mx) + env(safe-area-inset-right) + var(--ax) - var(--as) / 2) !important; bottom: calc(68px + env(safe-area-inset-bottom) + var(--ay) - var(--as) / 2) !important; }
+body.touch:not(.seated) #eatBtn.arc .eat-ico svg { width: 26px; height: 26px; }
+body.touch:not(.seated) #eatBtn.arc .eat-ico { font-size: 21px; }
+body.touch:not(.seated) #eatBtn.arc .eat-left { font-size: 9px; margin: 0; }
+body.touch:not(.seated) #eatBtn.arc .eat-ring { inset: -3px; }
+body.touch .rpg-btn.arc .r-ico .ico { width: 24px; height: 24px; }
+body.touch .rpg-btn.rpg-cast.arc .r-ico .ico { width: 34px; height: 34px; }
+body.touch .rpg-btn.arc .r-lab { font-size: 9.5px; max-width: 42px; }
+/* ② 가루: 지팡이에 끼우는 작은 홈. 누르는 범위는 바깥쪽으로 넓다 */
+body.touch #wandChip:not(.socket) { display: none; }
+body.touch #wandChip.socket { --as: 30px; z-index: 8; border: 2px solid #fff3dc; background: radial-gradient(circle at 50% 35%, #7a5230, #5b3a1e); color: #ffd9a0; --engrave-hi: transparent; --engrave-shade: rgba(0, 0, 0, .35); box-shadow: 0 2px 5px rgba(0, 0, 0, .35); }
+body.touch #wandChip.socket::before { content: ''; position: absolute; inset: -14px 0 0 -14px; border-radius: 50%; }
+body.touch #wandChip.socket .ico { width: 17px; height: 17px; }
+body.touch #wandChip.socket .pico { width: 23px; height: 23px; }
+body.touch .rpg-dot, body.touch .rpg-cast .r-dot { display: none !important; }
+/* ③ 모닥불: 남은 시간과 장작 추가를 한 알약으로 */
+body.touch #bottom { left: 0; right: 0; margin: 0 auto; transform: none; }
+body.touch #fireBox { position: fixed; left: max(10px, env(safe-area-inset-left)); top: calc(var(--status-b, 92px) + 6px); display: flex; align-items: center; height: 36px; box-sizing: border-box; padding: 3px; gap: 3px; border-radius: 13px; background: rgba(50, 28, 16, .88); border: 2px solid #a8622c; }
+body.touch #fireBox:not(:has(> :not(.hidden))) { display: none; }
+body.touch #fireBox > #fireTimer:not(.hidden) { position: static; transform: none; padding: 0 8px; border: 0; background: none; box-shadow: none; font-size: 13px; white-space: nowrap; }
+body.touch #fireBox > #feedBtn:not(.hidden) { position: relative; display: flex; align-items: center; gap: 4px; height: 26px; padding: 0 9px; border-radius: 9px; font-size: 12px; pointer-events: auto; white-space: nowrap; box-sizing: border-box; min-height: 0; }
+body.touch #fireBox > #feedBtn::before { content: ''; position: absolute; inset: -9px -8px; }
+body.touch #fireBox > #feedBtn .ico { width: 17px; height: 17px; margin: 0; }
+body.touch.calm #fireBox > * { opacity: 1; }
+@media (orientation: portrait) { body.touch:has(#fireTimer:not(.hidden)) #toasts { top: calc(var(--status-b, 74px) + 50px); } }
+/* ④ 위쪽: 내 물건(펫 · 가방)과 메뉴 사이를 띄운다 */
+body.touch .bag-btn:not(.pet-btn) { right: calc(var(--rr) + 48px); }
+body.touch .bag-btn.pet-btn { right: calc(var(--rr) + 90px); }
+body.touch.dock-open #topright .icon-btn:not(.dock-toggle) .ico { width: 27px; height: 27px; }
+body.touch .rpg-cast.arc .r-n { top: auto; bottom: 2px; right: 1px; }
+@media (orientation: landscape) { body.touch #toasts { top: var(--rt); left: 238px; right: 226px; } }
+
+/* ---------- 🎮 휴대폰 게임 버튼 (v1.29): 화면이 비치는 어두운 원 + 크림색 아이콘, 위쪽은 테두리 없는 아이콘과 이름 ---------- */
+body.touch { --mx: 98px; --glass: rgba(32, 20, 12, .5); --glass-line: rgba(255, 244, 222, .5); --cream: #fff1d6; --ink-out: 0 1px 2px rgba(20, 10, 4, .95), 0 0 3px rgba(20, 10, 4, .8); }
+@media (max-width: 340px) { body.touch { --mx: 95px; } }
+body.touch #actionBtn { transition: right .2s ease; }
+body.touch.arc-on #actionBtn { right: calc(var(--mx) - 42px + env(safe-area-inset-right)); }
+body.touch :is(#actionBtn, .rpg-btn, .chat-toggle, #seatViewBtn, #musicBtn), body.touch.seated .seat-btns #musicBtn, body.touch #eatBtn {
+  background: var(--glass); border: 2px solid var(--glass-line); color: var(--cream); box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+  --engrave-hi: rgba(20, 10, 4, .6); --engrave-shade: rgba(120, 70, 30, .22); text-shadow: 0 1px 2px rgba(20, 10, 4, .7); }
+body.touch :is(#actionBtn, .rpg-btn, .chat-toggle, #seatViewBtn, #eatBtn):is(:active, .press) { background: rgba(255, 190, 110, .45); box-shadow: none; }
+body.touch #actionBtn .a-label, body.touch .rpg-btn .r-lab { color: var(--cream); text-shadow: 0 1px 2px rgba(20, 10, 4, .8); }
+body.touch.rpg-attack #actionBtn { background: rgba(150, 48, 20, .55); border-color: rgba(255, 190, 150, .75); color: var(--cream); --engrave-hi: rgba(20, 10, 4, .6); }
+body.touch .chat-toggle { border-radius: 50%; }
+body.touch #eatBtn .eat-left { color: var(--cream); }
+body.touch .rpg-btn.rpg-cast.arc .r-ico .ico, body.touch .rpg-btn.arc .r-ico .ico { width: 29px; height: 29px; }
+body.touch .rpg-btn .r-n { background: #f08a3c; color: #fff; }
+/* 이동 조이스틱 */
+body.touch #joyBase { opacity: .75; border: 2px solid rgba(255, 244, 222, .22); background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 112 112' fill='none' stroke='%23fff1d6' stroke-opacity='.55' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M48 17l8-8 8 8M48 95l8 8 8-8M17 48l-8 8 8 8M95 48l8 8-8 8'/%3E%3C/svg%3E") center / 100% 100%, rgba(32, 20, 12, .34); }
+body.touch.seated #joyBase { opacity: 0; }
+body.touch #joyKnob { background: rgba(255, 241, 214, .28); border: 2px solid var(--glass-line); box-shadow: none; }
+/* 위쪽 아이콘: 친구 초대 · 펫 · 가방 · 메뉴 */
+body.touch .bag-btn.bag-btn.bag-btn, body.touch #topright .icon-btn.dock-toggle.dock-toggle, body.touch:not(.dock-open) #topright #shareBtn {
+  width: 40px; height: 42px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--cream); --engrave-hi: rgba(20, 10, 4, .85); --engrave-shade: rgba(120, 70, 30, .2);
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 1px; transform: none; }
+body.touch .bag-btn.bag-btn.bag-btn.hidden, body.touch:is(.seated, .chat-open) .bag-btn.bag-btn.bag-btn { display: none; }
+body.touch .bag-btn.bag-btn > .ico, body.touch .pet-btn-ico .ico, body.touch #topright .dock-toggle .ico, body.touch:not(.dock-open) #shareBtn .ico { width: 29px; height: 29px; }
+body.touch .pet-btn-ico { display: flex; }
+body.touch .bag-btn::before, body.touch #topright .dock-toggle::before, body.touch:not(.dock-open) #topright #shareBtn::before { content: '가방'; order: 3; font-size: 11px; font-weight: normal; line-height: 1; color: #fff8e8; text-shadow: var(--ink-out); white-space: nowrap; }
+body.touch .bag-btn.pet-btn::before { content: '펫'; } body.touch #topright .dock-toggle::before { content: '메뉴'; } body.touch.dock-open #topright .dock-toggle::before { content: '닫기'; } body.touch:not(.dock-open) #topright #shareBtn::before { content: '초대'; }
+body.touch .bag-btn.bag-btn b { top: -4px; right: -1px; background: #f08a3c; color: #fff; }
+body.touch .bag-btn.pet-btn.has-full { filter: drop-shadow(0 0 5px #ff9dbb); }
+body.touch .bag-btn:not(.pet-btn) { right: calc(var(--rr) + 42px); }
+body.touch .bag-btn.pet-btn { right: calc(var(--rr) + 84px); }
+body.touch:not(.dock-open) #topright #shareBtn { position: fixed; top: var(--rt); right: calc(var(--rr) + 126px); margin: 0; }
+body.touch:has(#petBtn.hidden):not(.dock-open) #topright #shareBtn { right: calc(var(--rr) + 84px); }
+body.touch.seated.seated.touch:not(.dock-open) #topright#topright #shareBtn { right: calc(var(--rr) + 42px); }
+body.touch:not(.calm):not(.stargaze) #topright { opacity: 1; }
+body.touch.dock-open #topright { top: calc(var(--rt) + 50px); }
+body.touch.dock-open #topright .dock-toggle { top: -52px; }
+body.touch .bag-panel { top: calc(var(--rt) + 50px); }
+/* 상태 · 할 일: 같은 어두운 유리 */
+body.touch .wood-row, body.touch .quest { background: var(--glass); border: 1px solid rgba(255, 244, 222, .25); color: var(--cream); }
+body.touch .wood-row :is(.wood-num b, #online) { color: #fff8e8; }
+body.touch .wood-row .coin-num { color: #ffd46b; }
+body.touch .quest b { color: #ffbe7d; }
+body.touch .q-lumi b, body.touch .q-lumi span { color: #e2d0ff; }
+body.touch .q-lumi i { background: linear-gradient(90deg, #b38cff var(--p), rgba(255, 255, 255, .22) var(--p)); }
+body.touch .q-dir { border-top-color: rgba(255, 244, 222, .3); }
+body.touch #fireBox { background: var(--glass); border: 1px solid rgba(255, 170, 90, .55); }
+body.touch #fireBox > #feedBtn:not(.hidden) { background: linear-gradient(#ffab4f, #f08a3c); border: 0; color: #fff; box-shadow: none; text-shadow: none; --engrave-hi: transparent; --engrave-shade: transparent; }
+body.touch #fireBox > #feedBtn small { opacity: 1; color: #fff; }
+body.touch.calm .chat-toggle.chat-toggle { opacity: .07; }
+
+/* ---------- ⚔️ 사냥모드 버튼 (v1.31): PC 는 가방 · 펫 옆, 휴대폰은 점프 버튼 위. 켜면 붉게 ---------- */
+.bag-btn.hunt-btn { position: fixed; left: calc(50% + 64px); transform: none !important; gap: 6px; }
+#hud:has(#petBtn:not(.hidden)) .bag-btn.hunt-btn { left: calc(50% + 150px); }
+.bag-btn.hunt-btn kbd { font-size: 12px; }
+.bag-btn.hunt-btn.on { background: linear-gradient(180deg, #ffb08a, #f0784e 55%, #d65a35); border-color: #9a3a1c; }
+@media (max-width: 640px) { body:not(.touch) .bag-btn.hunt-btn.hunt-btn { left: auto; right: 152px; } }
+body.touch .rpg-btn.hunt-btn { width: 44px; height: 44px; border-radius: 50%; right: calc(12px + env(safe-area-inset-right)); bottom: calc(148px + env(safe-area-inset-bottom)); }
+body.touch .rpg-btn.hunt-btn .r-ico .ico { width: 25px; height: 25px; }
+body.touch #huntBtn.hunt-btn.on { background: rgba(190, 62, 26, .85); border-color: #ffd9c0; box-shadow: 0 0 12px rgba(255, 120, 60, .7); }

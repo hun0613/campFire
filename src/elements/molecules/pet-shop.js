@@ -61,7 +61,7 @@ export function create(opts = {}) {
   for (let i = 0; i < 6; i++) group.add(bulb(0.05, 'light.warm', { x: -1.15 + i * 0.46, y: 2.2, z: D / 2 + 0.28 }, 2.6));
   let t = 0;
   return {
-    group, setTheme() {}, seats: [], penPets: pets,
+    group, setTheme() {}, seats: [], penPets: pets, moving: [ball, ...pets.map((p) => p.root)], // moving: 게임이 부품을 합칠 때 그대로 두는 것
     colliders: [{ x: -0.85, z: 0, r: 0.8 }, { x: 0, z: 0, r: 0.8 }, { x: 0.85, z: 0, r: 0.8 }, ...penColliders],
     /** viewer: 지금 보는 사람의 월드 위치 (울타리 가까이 오면 펫들이 반긴다) */
     update(dt, viewer) {

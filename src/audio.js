@@ -251,6 +251,50 @@ export class Sound {
     this.#tone(140, { dur: 0.15, gain: 0.35 * vol, slide: 0.5 });
   }
 
+  /**
+   * ⚔️ 도깨비 타격 소리: 몸을 이루는 물질마다 다르다 (불 = 타닥 · 물 = 첨벙 · 눈 = 뽀드득 · 산타 = 폭신 + 방울). 든 장비 소리를 살짝 얹는다
+   * 매번 높이를 조금씩 바꿔 연달아 쳐도 지루하지 않게
+   */
+  mobHit(mat, gear = 'hand', crit = false, vol = 1) {
+    if (!this.ctx || vol < 0.02) return;
+    const k = 0.92 + Math.random() * 0.16, v = vol * (crit ? 1.35 : 1);
+    if (mat === 'water') { // 첨벙! 물이 튀고 뽀글
+      const f = this.#burst({ dur: 0.2, type: 'bandpass', freq: 1500 * k, q: 0.7, gain: 0.42 * v });
+      f.frequency.exponentialRampToValueAtTime(480, this.#now() + 0.17);
+      this.#tone(300 * k, { dur: 0.11, gain: 0.26 * v, slide: 2.3 });
+      this.#tone(520 * k, { dur: 0.07, gain: 0.13 * v, when: 0.08, slide: 1.9 });
+      this.#tone(760 * k, { dur: 0.05, gain: 0.08 * v, when: 0.14, slide: 1.7 });
+    } else if (mat === 'snow') { // 뽀드득, 눈뭉치가 부서진다 + 얼음 결정 짤랑
+      this.#burst({ dur: 0.1, type: 'lowpass', freq: 620 * k, q: 0.7, gain: 0.55 * v });
+      for (let i = 0; i < 4; i++) this.#burst({ dur: 0.035, type: 'bandpass', freq: (2100 + i * 420) * k, q: 2.2, gain: 0.24 * v, when: 0.015 + i * 0.028 });
+      this.#tone(2350 * k, { dur: 0.18, gain: 0.035 * v, when: 0.05 });
+      this.#tone(3140 * k, { dur: 0.14, gain: 0.025 * v, when: 0.08 });
+    } else if (mat === 'santa') { // 두툼한 솜옷 퍽 + 딸랑딸랑 방울
+      this.#burst({ dur: 0.11, type: 'lowpass', freq: 380 * k, q: 0.6, gain: 0.6 * v });
+      this.#tone(125 * k, { dur: 0.13, gain: 0.32 * v, slide: 0.6 });
+      for (const [when, g] of [[0.02, 1], [0.1, 0.6]]) for (const f of [2637, 3951, 5274]) this.#tone(f * k, { dur: 0.16, gain: 0.032 * g * v, when, type: 'triangle' });
+    } else { // 불: 화르륵 + 타닥타닥 불티
+      const f = this.#burst({ dur: 0.2, type: 'bandpass', freq: 420 * k, q: 0.8, gain: 0.42 * v });
+      f.frequency.exponentialRampToValueAtTime(1500, this.#now() + 0.14);
+      this.#tone(170 * k, { dur: 0.1, gain: 0.22 * v, slide: 0.55 });
+      for (let i = 0; i < 4; i++) this.#burst({ dur: 0.02, type: 'highpass', freq: 2600 + Math.random() * 1800, gain: 0.26 * v, when: 0.03 + i * 0.035 + Math.random() * 0.02 });
+    }
+    if (gear === 'mallet') this.#tone(720 * k, { dur: 0.1, gain: 0.12 * v, type: 'triangle', slide: 1.9 });           // 뿅
+    else if (gear === 'skewer') this.#burst({ dur: 0.05, type: 'bandpass', freq: 1900, q: 3, gain: 0.2 * v });           // 톡 (나무 꼬챙이)
+    else if (gear === 'sling') this.#tone(430 * k, { dur: 0.06, gain: 0.2 * v, type: 'triangle', slide: 0.7 });         // 딱 (솔방울)
+    else if (gear === 'water') this.#burst({ dur: mat === 'fire' ? 0.4 : 0.14, type: 'highpass', freq: 3200, gain: 0.14 * v }); // 찍 (불씨엔 치익—)
+    if (crit) this.#tone(95, { dur: 0.2, gain: 0.35 * vol, slide: 0.5 }); // 치명타는 묵직하게
+  }
+
+  /** 도깨비를 잡았을 때 펑! (물질마다 다르게) */
+  mobPop(mat, vol = 1) {
+    if (!this.ctx || vol < 0.02) return;
+    const notes = { fire: [523, 784, 1047], water: [659, 880, 1319], snow: [1319, 1760, 2637], santa: [784, 988, 1175, 1568] }[mat] || [523, 784, 1047];
+    this.#burst({ dur: 0.3, type: mat === 'snow' ? 'highpass' : 'bandpass', freq: { fire: 700, water: 900, snow: 2200, santa: 450 }[mat] || 700, q: 0.7, gain: 0.4 * vol });
+    notes.forEach((n, i) => this.#tone(n, { dur: 0.28, gain: 0.085 * vol, when: 0.05 + i * 0.07, type: mat === 'water' ? 'sine' : 'triangle', slide: mat === 'water' ? 1.25 : 0 }));
+    if (mat === 'santa') for (let i = 0; i < 4; i++) for (const f of [2637, 3951]) this.#tone(f, { dur: 0.14, gain: 0.03 * vol, when: i * 0.09, type: 'triangle' });
+  }
+
   wood() {
     if (!this.ctx) return;
     this.#tone(660, { dur: 0.12, gain: 0.1, type: 'triangle' });
