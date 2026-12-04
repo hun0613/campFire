@@ -1767,9 +1767,11 @@ body.touch .wood-num small, body.touch .dots:not(:has(.on)) { display: none; }
 body.touch .wood-num b { font-size: 17px; }
 body.touch .wood-icon { font-size: 16px; }
 body.touch .wood-row .coin-num { margin: 0; padding: 0; background: none; font-size: 15px; white-space: nowrap; }
-body.touch .wood-row .online-dot { width: 7px; height: 7px; margin: 0 -3px 0 1px; flex: none; }
-body.touch .wood-row #online { font-size: 13px; }
-body.touch .wood-row:has(.dots .on) :is(.online-dot, #online) { display: none; }
+body.touch .wood-row .online-dot { width: 8px; height: 8px; margin: 0 -2px 0 2px; flex: none; }
+body.touch .wood-row #online { font-size: 15px; white-space: nowrap; }
+body.touch .wood-row #online::after { content: '명'; font-size: 12px; margin-left: 1px; }
+body.touch:not(.at-stump) .wood-row .dots { display: none; } /* 도끼질 점은 그루터기 앞에서만 */
+body.touch.at-stump .wood-row:has(.dots .on) .coin-num { display: none; } /* 그동안은 코인 자리를 점이 쓴다 (접속자 수는 늘 보이게) */
 @media (max-width: 340px) { body.touch .wood-row :is(.online-dot, #online) { display: none; } }
 /* 할 일: 부탁 이름과 진행 → 지금 할 일 순서의 작은 카드 */
 body.touch .quest { margin: 0; display: flex; flex-direction: column; gap: 5px; box-sizing: border-box; width: max-content; max-width: 216px; padding: 8px 11px; border-radius: 13px; background: rgba(255, 248, 232, .9); border: 2px solid #f1dfba; color: var(--brown-2); font-size: 12px; line-height: 1.35; white-space: normal; overflow: visible; }
@@ -1916,7 +1918,7 @@ body.touch .bag-panel { top: calc(var(--rt) + 50px); }
 /* 상태 · 할 일: 같은 어두운 유리 */
 body.touch .wood-row, body.touch .quest { background: var(--glass); border: 1px solid rgba(255, 244, 222, .25); color: var(--cream); }
 body.touch .wood-row :is(.wood-num b, #online) { color: #fff8e8; }
-body.touch .wood-row .coin-num { color: #ffd46b; }
+body.touch .wood-row .coin-num, body.touch .wood-row .coin-num b { color: #ffd46b; }
 body.touch .quest b { color: #ffbe7d; }
 body.touch .q-lumi b, body.touch .q-lumi span { color: #e2d0ff; }
 body.touch .q-lumi i { background: linear-gradient(90deg, #b38cff var(--p), rgba(255, 255, 255, .22) var(--p)); }

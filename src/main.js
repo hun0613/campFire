@@ -4300,6 +4300,8 @@ function updateHud() {
   // 벤치 · 흔들의자(숲길 · 광장)에 앉았을 때: 시점 버튼을 보여 준다 (CSS body.lounging)
   if (document.body.classList.contains('lounging') !== !!state.lounge) document.body.classList.toggle('lounging', !!state.lounge);
   const it0 = findInteraction(), at = !it0 && state.hunt && attackTarget();
+  // 📱 도끼질 점(●○○)은 그루터기 앞에서만 (CSS body.at-stump). 패다 만 채로 떠나도 접속자 수 · 코인 자리를 차지하지 않게
+  if (document.body.classList.contains('at-stump') !== (it0?.type === 'chop')) document.body.classList.toggle('at-stump', it0?.type === 'chop');
   const it = it0 || (at ? { type: 'sprite', e: at.e, d: at.d } : null); // 할 일이 없으면 공격할 도깨비 안내 (Ctrl)
   let [html, dim] = promptFor(it);
   if (isTouch && html) {
