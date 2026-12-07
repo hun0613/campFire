@@ -22,7 +22,7 @@ const LIGHTS = {
   clear: { bulbs: ['#ff9a3a', '#ffd083'], mark: ['#ffc24a', '#ffe9b8'], cast: '#ffc07a', speed: 1.6 },               // 따뜻한 알전구 + 별
   rain: { bulbs: ['#2f8fff', '#62d4ff'], mark: ['#3f9dff', '#7fe0ff'], cast: '#8fd0ff', speed: 2.6 },                 // 물방울 전구 + 물방울
   snow: { bulbs: ['#d6e8ff', '#7fb2ff'], mark: ['#a9d0ff', '#f2f8ff'], cast: '#d5e6ff', speed: 1.0 },                 // 얼음 조각 전구 + 눈송이
-  christmas: { bulbs: ['#ff3b30', '#2fe06a', '#ffcf4a', '#ff3b30', '#4aa8ff'], mark: ['#ffffff'], cast: '#ffc08a', speed: 3.2 }, // 색색 전구 + 트리
+  christmas: { bulbs: ['#ffc86a', '#ffe2a4'], mark: ['#ffffff'], cast: '#ffc08a', speed: 1.8 }, // 🎄 v1.32: 따뜻한 알전구 + 빨간 리본 (화환 · 금줄 · 장식볼 · 선물은 xmas 묶음)
 };
 const white = (g, c = '#ffffff') => { const n = g.index ? g.toNonIndexed() : g, k = new THREE.Color(c); n.deleteAttribute('uv'); n.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n.attributes.position.count }, () => [k.r, k.g, k.b]).flat(), 3)); return n; };
 const flat = (pts, c) => white(new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)))), c);
@@ -39,23 +39,23 @@ const MAKE = {
     }
     return [white(new THREE.OctahedronGeometry(0.15).scale(0.8, 1.7, 0.8)), mergeGeometries(arms)];
   },
-  christmas: () => [white(new THREE.SphereGeometry(0.17, 8, 6)), mergeGeometries([
-    flat([[-0.09, -0.62], [0.09, -0.62], [0.09, -0.4], [-0.09, -0.4]], '#b5713a'),
-    flat([[-0.5, -0.42], [0.5, -0.42], [0, 0.12]], '#1fb457'), flat([[-0.4, -0.12], [0.4, -0.12], [0, 0.36]], '#26c463').translate(0, 0, 0.004), flat([[-0.28, 0.16], [0.28, 0.16], [0, 0.56]], '#37d876').translate(0, 0, 0.008),
-    flat(star(0.17, 0.08, 0, 0.6), '#ffe14a').translate(0, 0, 0.012)])],
+  christmas: () => [white(new THREE.SphereGeometry(0.17, 8, 6)), mergeGeometries([ // 🎀 빨간 리본
+    flat([[0, 0], [-0.52, 0.3], [-0.6, -0.02], [-0.5, -0.3]], '#c81e32'), flat([[0, 0], [0.52, 0.3], [0.6, -0.02], [0.5, -0.3]], '#c81e32'),
+    flat([[-0.06, -0.04], [-0.3, -0.66], [-0.16, -0.6], [-0.08, -0.72], [0.02, -0.08]], '#a8162a').translate(0, 0, -0.004), flat([[0.06, -0.04], [0.3, -0.66], [0.16, -0.6], [0.08, -0.72], [-0.02, -0.08]], '#a8162a').translate(0, 0, -0.004),
+    flat([[-0.11, -0.1], [0.11, -0.1], [0.11, 0.1], [-0.11, 0.1]], '#e8344a').translate(0, 0, 0.006)])],
 };
 const lightGeo = {};
 const PROFILE = [[0.82, 0], [1.25, 0.5], [2.4, 1.6], [3.7, 3.2], [4.45, 4.9], [4.6, 6.0], [4.35, 7.2], [3.6, 8.3], [2.4, 9.1], [1.0, 9.5], [0, 9.6]]; // 풍선 옆모습 [반지름, 높이]
 
 /** 풍선 몸통: 옆모습(반지름, 높이)을 돌려 만들고, 세로 줄무늬 · 가운데 띠를 면마다 칠한다 */
-function envelope(stripes) {
+function envelope(stripes, bandKey = 'balloon.cream') {
   const prof = PROFILE
     .map(([r, y]) => new THREE.Vector2(r * K, y * K));
   const SEG = 24;
   const geo = new THREE.LatheGeometry(prof, SEG).toNonIndexed();
   const pos = geo.attributes.position, col = new Float32Array(pos.count * 3);
-  const cols = stripes.map((k) => new THREE.Color(color(k)));
-  const band = new THREE.Color(color('balloon.cream'));
+  const cols = stripes.map((k) => new THREE.Color(k.startsWith('#') ? k : color(k)));
+  const band = new THREE.Color(bandKey.startsWith('#') ? bandKey : color(bandKey));
   for (let i = 0; i < pos.count; i += 3) {
     let x = 0, y = 0, z = 0;
     for (let k = 0; k < 3; k++) { x += pos.getX(i + k); y += pos.getY(i + k); z += pos.getZ(i + k); }
@@ -120,7 +120,10 @@ export function create(opts = {}) {
   // 풍선 아래 치마 + 몸통
   const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.84 * K, 1.0 * K, 1.1, 20, 1, true), toon(color('balloon.skirt'), { side: THREE.DoubleSide }));
   skirt.position.y = MOUTH_Y - 0.5;
-  group.add(skirt, envelope(stripes));
+  const env = envelope(stripes);
+  const envX = envelope(['#c8202e', '#f6efe2'], '#1e5a34'); // 🎄 크리스마스: 빨강 · 크림 줄무늬, 가운데는 화환 자리
+  envX.visible = false;
+  group.add(skirt, env, envX);
   // 안에서 버너 불빛을 받아 은은히 빛나는 풍선 속 (밤에도 풍선이 보이게)
   const inner = new THREE.Mesh(new THREE.SphereGeometry(3.9 * K, 16, 12), new THREE.MeshBasicMaterial({ color: color('balloon.flame'), transparent: true, opacity: 0.0, side: THREE.BackSide, depthWrite: false, blending: THREE.AdditiveBlending }));
   inner.position.y = MOUTH_Y + 5.6 * K;
@@ -155,8 +158,58 @@ export function create(opts = {}) {
     o.position.set(Math.sin(a) * r, top ? MOUTH_Y + 5.35 * K : 0.58, Math.cos(a) * r); o.rotation.set(0, a, 0); o.scale.setScalar(top ? 1 : 0.36); o.updateMatrix(); marks.setMatrixAt(i, o.matrix);
   }
   group.add(marks);
+  // 🎄 크리스마스 꾸밈 (v1.32): 금줄 · 가운데 화환과 전구 · 매달린 금빛 장식볼 · 바구니 화환 · 선물 상자
+  const xg = new THREE.Group(); xg.visible = false; group.add(xg);
+  {
+    const gold = toon('#e2b04a', { emissive: new THREE.Color('#7a4a10'), emissiveIntensity: 0.5 });
+    const pine = toon('#1f6a3a', { emissive: new THREE.Color('#0c2a16'), emissiveIntensity: 0.4 });
+    // 금줄: 풍선 세로 이음매 12줄 (옆모습을 따라 가는 관)
+    const ribs = [];
+    for (let m = 0; m < 12; m++) {
+      const a = (m / 12) * Math.PI * 2 + Math.PI / 24;
+      const pts = PROFILE.map(([r, y]) => new THREE.Vector3(Math.sin(a) * (r * K + 0.035), MOUTH_Y + y * K, Math.cos(a) * (r * K + 0.035)));
+      ribs.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.045, 4));
+    }
+    // 가로 금줄 두 개 (위 · 아래)
+    for (const yy of [3.2, 7.2]) { const i = PROFILE.findIndex(([, y]) => y >= yy), [r0, y0] = PROFILE[i - 1], [r1, y1] = PROFILE[i], r = (r0 + (r1 - r0) * ((yy - y0) / (y1 - y0))) * K + 0.04; ribs.push(new THREE.TorusGeometry(r, 0.05, 4, 48).rotateX(Math.PI / 2).translate(0, MOUTH_Y + yy * K, 0)); }
+    xg.add(new THREE.Mesh(mergeGeometries(ribs), gold));
+    // 가운데 화환 (물결치는 굵은 고리) + 빨간 열매
+    const gR = 4.6 * K + 0.12, gY = MOUTH_Y + 5.35 * K;
+    const wave = new THREE.CatmullRomCurve3(Array.from({ length: 48 }, (_, i) => { const a = (i / 48) * Math.PI * 2; return new THREE.Vector3(Math.sin(a) * gR, gY + Math.sin(a * 6) * 0.22, Math.cos(a) * gR); }), true);
+    const garland = new THREE.Mesh(new THREE.TubeGeometry(wave, 120, 0.34, 6, true), pine);
+    const basketG = new THREE.Mesh(new THREE.TorusGeometry(BASKET_R + 0.06, 0.2, 6, 40).rotateX(Math.PI / 2).translate(0, WALL + 0.02, 0), pine);
+    xg.add(garland, basketG);
+    const berries = [], warm = [], o2 = new THREE.Object3D();
+    for (let i = 0; i < 72; i++) { const a = (i / 72) * Math.PI * 2, p = wave.getPointAt(i / 72); (i % 3 ? warm : berries).push([p.x * 1.07, p.y + (i % 2 ? 0.2 : -0.16), p.z * 1.07]); }
+    for (let i = 0; i < 40; i++) { const a = (i / 40) * Math.PI * 2; (i % 4 ? warm : berries).push([Math.sin(a) * (BASKET_R + 0.24), WALL + 0.12, Math.cos(a) * (BASKET_R + 0.24)]); }
+    const inst = (geo, mat, list, sc = 1) => { const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach(([x, y, z], i) => { o2.position.set(x, y, z); o2.scale.setScalar(sc); o2.updateMatrix(); m.setMatrixAt(i, o2.matrix); }); xg.add(m); return m; };
+    inst(new THREE.SphereGeometry(0.1, 6, 5), toon('#d81f2f', { emissive: new THREE.Color('#5a0810'), emissiveIntensity: 0.6 }), berries);
+    xg.userData.warm = inst(new THREE.SphereGeometry(0.1, 6, 5), new THREE.MeshBasicMaterial({ color: '#ffd88a' }), warm);
+    // 매달린 금빛 장식볼 4개 (풍선 아래쪽 줄에서 늘어진다)
+    const ball = new THREE.SphereGeometry(0.38, 14, 10), cap = new THREE.CylinderGeometry(0.08, 0.08, 0.12, 8);
+    const hang = [];
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4, r = 3.1 * K, top = MOUTH_Y + 2.6 * K, len = 1.5 + (i % 2) * 0.5;
+      hang.push(new THREE.CylinderGeometry(0.012, 0.012, len, 3).translate(Math.sin(a) * r, top - len / 2, Math.cos(a) * r));
+      const b = new THREE.Mesh(ball, toon('#f0c35a', { emissive: new THREE.Color('#a8661a'), emissiveIntensity: 0.55 }));
+      b.position.set(Math.sin(a) * r, top - len - 0.36, Math.cos(a) * r);
+      const c = new THREE.Mesh(cap, gold); c.position.copy(b.position).y += 0.4;
+      xg.add(b, c);
+    }
+    xg.add(new THREE.Mesh(mergeGeometries(hang), gold));
+    // 선물 상자: 버너 기둥 둘레 바닥에 (사람이 서는 자리 밖)
+    const gifts = [['#d8283b', '#f2d16b', 0.5, 0], ['#f4efe2', '#d8283b', 0.42, 2.1], ['#2f8a4c', '#f2d16b', 0.38, 4.2]];
+    for (const [c1, c2, w, a] of gifts) {
+      const bx = new THREE.Group();
+      bx.add(new THREE.Mesh(new THREE.BoxGeometry(w, w * 0.8, w), toon(c1)));
+      const rb = toon(c2, { emissive: new THREE.Color(c2), emissiveIntensity: 0.25 });
+      bx.add(new THREE.Mesh(new THREE.BoxGeometry(w + 0.02, w * 0.8 + 0.02, 0.08), rb), new THREE.Mesh(new THREE.BoxGeometry(0.08, w * 0.8 + 0.02, w + 0.02), rb));
+      bx.position.set(Math.sin(a) * 0.72, FLOOR + w * 0.4, Math.cos(a) * 0.72); bx.rotation.y = a + 0.4;
+      xg.add(bx);
+    }
+  }
   const cast = new THREE.Color();
-  let L = LIGHTS.clear;
+  let L = LIGHTS.clear, xmasOn = false;
   function setTheme(id) {
     const key = LIGHTS[id] ? id : 'clear';
     L = LIGHTS[key];
@@ -166,6 +219,7 @@ export function create(opts = {}) {
     for (let i = 0; i < marks.count; i++) marks.setColorAt(i, c.set(L.mark[i % L.mark.length]));
     marks.instanceColor.needsUpdate = true;
     cast.set(L.cast);
+    xmasOn = key === 'christmas'; xg.visible = xmasOn; env.visible = !xmasOn; envX.visible = xmasOn;
   }
   setTheme('clear');
 
@@ -178,7 +232,8 @@ export function create(opts = {}) {
       const k = 0.25 + burn * 0.75;
       flame.scale.set(1, 0.8 + k * 1.6 * f, 1);
       halo.material.opacity = (0.25 + 0.5 * k) * f;
-      inner.material.opacity = 0.04 + 0.1 * k * f;
+      inner.material.opacity = (xmasOn ? 0.09 : 0.04) + (xmasOn ? 0.16 : 0.1) * k * f; // 🎄 풍선 아랫부분이 더 환하게
+      if (xmasOn) xg.userData.warm.material.color.setScalar(1.6 + Math.sin(t * 2.3) * 0.5);
       const tw = Math.sin(t * L.speed); // 두 무리가 번갈아 반짝
       bulbMats[0].color.setScalar(1.35 + tw * 0.5); bulbMats[1].color.setScalar(1.35 - tw * 0.5);
       marks.material.color.setScalar(1.35 + Math.sin(t * L.speed * 0.5) * 0.2);

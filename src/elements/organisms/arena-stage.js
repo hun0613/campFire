@@ -114,7 +114,7 @@ export function create(opts = {}) {
   const frame = toon(color('stage.frame'));
 
   // ── 무대 바닥 (+ 앞 끝 분홍 불빛 띠 · 앞면 조명 상자)
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(DECK.w, DECK.h, DECK.d), toon(color('stage.deck')));
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(DECK.w, DECK.h, DECK.d), toon(color('stage.deck'), { emissive: new THREE.Color(color('stage.warm')), emissiveIntensity: 0.12 })); // v1.32: 앞면이 늘 은은하게 보이게
   deck.position.y = DECK.h / 2; deck.receiveShadow = true; deck.castShadow = true;
   group.add(deck);
   group.add(plank(DECK.w, 0.06, DECK.d - 0.2, 'wood.dark', { y: DECK.h + 0.03, receive: true }));

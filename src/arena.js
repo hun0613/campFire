@@ -4,6 +4,7 @@
 // - 전광판: 곡이 나오면 가운데 화면에 영상 구멍 (music.js 가 유튜브를 뒤에 붙인다), 아니면 다음 무대 안내 그림
 import * as THREE from 'three';
 import { toon, glow, mulberry32 } from './toon.js';
+import { BulbList, fairyPoints } from './fairyLights.js';
 import { ARENA, BALLOON, TT_SIGN, balloonState, basketSlot, rideOf } from '../shared/config.js';
 import { create as createTimetableSign } from './elements/molecules/timetable-sign.js';
 import { create as createStage, DECK, MAIN, SIDE } from './elements/organisms/arena-stage.js';
@@ -96,6 +97,12 @@ export class Arena {
       this.snowCaps = caps;
       tag(trunk, 'arena-trees'); tag(crown, 'arena-trees'); tag(caps, 'arena-trees');
       this.root.add(trunk, crown, caps);
+      // 🎄 크리스마스: 숲 나무마다 꼬마전구 (v1.32)
+      const FL = new BulbList(77);
+      for (const t of list) { FL.cone(t.x, t.z, 2.2 * t.s, 2.4 * t.s, 7.5 * t.s, 70); FL.trunk(t.x, t.z, 0.2, 2.1 * t.s, 0.36 * t.s, 8); }
+      this.fairy = fairyPoints(FL, { size: 0.6 });
+      this.fairy.visible = false;
+      this.root.add(this.fairy);
     }
 
     // ── 마당 둘레 전구 줄: 기둥 사이로 늘어진 알록달록 전구 (빛나는 재질, 인스턴스)
@@ -168,9 +175,10 @@ export class Arena {
     this.decor.set('clear');
     this.lamps = buildArenaLamps(this.root, { colliders: this.colliders, lightSpots: this.lightSpots }); // 🏮 페스티벌 가로등 (v1.26.6)
     for (const [x, z] of [[-32, 310], [32, 310]]) this.colliders.push({ x, z, r: 2.6, theme: 'christmas' }); // 무대 양옆 큰 트리 (미리 넣어 둬야 걷기 판정에 들어간다)
-    // 무대 앞을 비추는 빛 (조명 풀이 가까울 때만 켠다)
-    for (const x of [-8, 8]) this.lightSpots.push({ pos: new THREE.Vector3(ARENA.stage.x + x, 4, ARENA.stage.z + DECK.d / 2 + 3), color: new THREE.Color('#ffc98a'), intensity: 12, distance: 26 });
-    this.lightSpots.push({ pos: new THREE.Vector3(ARENA.stage.x, 8, ARENA.stage.z + 3), color: new THREE.Color('#ffd9a8'), intensity: 9, distance: 20 }); // 🎤 무대 위를 은은하게 (v1.26 워시)
+    // 무대 앞을 비추는 빛: 언제나 밝게 (v1.32 — pin 으로 객석 모닥불 · 가로등보다 먼저 조명 풀을 받는다)
+    for (const x of [-8, 8]) this.lightSpots.push({ pos: new THREE.Vector3(ARENA.stage.x + x, 4.5, ARENA.stage.z + DECK.d / 2 + 3), color: new THREE.Color('#ffc98a'), intensity: 16, distance: 30, pin: 12 });
+    this.lightSpots.push({ pos: new THREE.Vector3(ARENA.stage.x, 8, ARENA.stage.z + 3), color: new THREE.Color('#ffd9a8'), intensity: 11, distance: 22, pin: 24 });
+    this.lightSpots.push({ pos: new THREE.Vector3(ARENA.stage.x, 7.5, 320), color: new THREE.Color('#ffd2a0'), intensity: 10, distance: 32, pin: 36 }); // 객석 위 (관객 · 바닥을 늘 밝게, 저사양 1개일 때도 이 조명) // 🎤 무대 위를 은은하게 (v1.26 워시)
     this.lightSpots.push({ pos: new THREE.Vector3(ARENA.booth.x + Math.sin(ARENA.booth.ry) * 2.6, 1.8, ARENA.booth.z + Math.cos(ARENA.booth.ry) * 2.6), color: new THREE.Color('#ffc98a'), intensity: 3, distance: 9 });
 
     // ── 캠핑장 쪽: 광장 승강장 (늘 보인다)
@@ -230,6 +238,7 @@ export class Arena {
     this.snowCaps.visible = g === 'snow';
     const xmas = th.decor === 'christmas';
     this._xmas = xmas;
+    if (this.fairy) this.fairy.visible = xmas;
     const B = this.bulbs; (xmas ? B.xmas : B.warm).forEach((c, i) => B.mesh.setColorAt(i, c)); B.mesh.instanceColor.needsUpdate = true;
     // 크리스마스: 캠핑장 광장 트리와 같은 트리 둘 (무대 양옆 앞)
     if (xmas && !this.xmasTrees && xmasTree) {
@@ -412,6 +421,7 @@ export class Arena {
     });
     this.b = ride != null ? this.rideState(ride) : this.dockState(zone);
     this.route.update(dt, t, ride != null ? this.b : null);
+    if (this.fairy?.visible) this.fairy.userData.update(t);
     // 시각판
     const boardFor = (side) => this.timeInfo(side);
     this.campDock.setBoard(boardFor('camp'));

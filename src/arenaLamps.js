@@ -32,6 +32,7 @@ const COLORS = {
   snow: ['#e4eeff', '#cfe0ff'],
   christmas: ['#ff5a4a', '#5cff8a'],
 };
+const PLAZA_K = { clear: 0.5, rain: 0.42, snow: 0.22, christmas: 0.3 }; // 뒤쪽 마당 바닥 빛 세기 (눈밭은 원래 밝아 약하게)
 const LIGHT = { clear: '#ffc98a', rain: '#b5dcff', snow: '#e8f0ff', christmas: '#ffd2a0' }; // 조명 풀이 비추는 빛 (크리스마스도 바닥은 따뜻하게)
 
 /**
@@ -86,10 +87,15 @@ export function buildArenaLamps(root, { colliders, lightSpots }) {
       }
     });
   });
+  // ☀️ 무대 앞 · 뒤쪽 마당 (승강장 · 부스 · 마켓 앞) 은 언제나 밝게: 바닥에 넓게 번지는 빛 (조명 계산 없음)
+  const PLAZA = [[0, 357, 30], [-22, 359, 24], [22, 359, 24], [-44, 362, 20], [44, 362, 20], [0, 344, 22], [-34, 349, 16], [34, 349, 16], [0, 306, 30, 0.6], [0, 317, 34, 0.5], [-21, 321, 24, 0.5], [21, 321, 24, 0.5]]; // 뒤 넷: 무대 앞 · 객석 (늘 밝게, 조명도 받으니 바닥 빛은 약하게)
+  const plaza = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: radialTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: '#ffffff', fog: false }), PLAZA.length);
+  PLAZA.forEach(([x, z, r], i) => { o.position.set(x, 0.03, z); o.rotation.set(-Math.PI / 2, 0, 0); o.scale.set(r, r, 1); o.updateMatrix(); plaza.setMatrixAt(i, o.matrix); });
+  plaza.renderOrder = 1; plaza.frustumCulled = false;
   for (const m of [pole, base, arm, cap, rod]) m.castShadow = false;
   pool.frustumCulled = false;
   const g = new THREE.Group();
-  g.add(pole, base, arm, cap, globe, pool, rod, ...banners.flat());
+  g.add(pole, base, arm, cap, globe, pool, plaza, rod, ...banners.flat());
   tag(g, 'arena-lamps');
   root.add(g);
 
@@ -101,7 +107,8 @@ export function buildArenaLamps(root, { colliders, lightSpots }) {
       const pal = COLORS[id] || COLORS.clear;
       for (let i = 0; i < heads; i++) globe.setColorAt(i, col.set(pal[(Math.floor(i / 2) + i) % 2]).multiplyScalar(2.2));
       for (let i = 0; i < n; i++) pool.setColorAt(i, col.set(pal[i % 2]).multiplyScalar(id === 'snow' ? 0.32 : 0.42));
-      globe.instanceColor.needsUpdate = true; pool.instanceColor.needsUpdate = true;
+      for (let i = 0; i < PLAZA.length; i++) plaza.setColorAt(i, col.set(LIGHT[id] || LIGHT.clear).multiplyScalar((PLAZA_K[id] ?? 0.3) * (PLAZA[i][3] ?? 1)));
+      globe.instanceColor.needsUpdate = true; pool.instanceColor.needsUpdate = true; plaza.instanceColor.needsUpdate = true;
       for (const sp of spots) sp.color.set(LIGHT[id] || LIGHT.clear);
       banMats.forEach((m, k) => { m.map = m.emissiveMap = flagTex(id, k); });
     },

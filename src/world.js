@@ -8,6 +8,7 @@ import { buildTrail } from './trail.js';
 import { create as createBench } from './elements/molecules/bench.js';
 import { placeElement } from './elements/place.js';
 import { bakeStatic } from './bake.js';
+import { BulbList, fairyPoints } from './fairyLights.js';
 import { tag, tagAdds } from './ds/tag.js';
 
 const W = { minX: -60, maxX: 60, minZ: -42, maxZ: 42 };
@@ -831,6 +832,26 @@ export function buildWorld(scene, { lowSpec = false } = {}) {
     lm.visible = false; scene.add(lm);
     themeParts.xmas.push(lm);
     themeParts.xmasTwinkle.push({ mesh: lm, base: lights.map((b) => new THREE.Color(b.color).multiplyScalar(2.6)) });
+
+    // 🎄 v1.32: 크리스마스엔 모든 나무에 따뜻한 꼬마전구를 빽빽하게 (점 하나로 한 번에 그린다, 진짜 조명 없음)
+    T.set('xmas-fairy');
+    const FL = new BulbList(321, lowSpec ? 0.8 : 2.2); // 나무 한 그루에 약 150개 (휴대폰 · 가벼운 화질은 3분의 1)
+    const far = (t) => lowSpec && (t.x < BOUNDS.minX - 10 || t.x > BOUNDS.maxX + 10 || t.z < BOUNDS.minZ - 10 || t.z > BOUNDS.maxZ + 10); // 휴대폰: 걷는 곳에서 먼 숲은 빼기
+    for (const t of pines) {
+      if (far(t)) continue;
+      const [a, b, c] = coneLayers;
+      FL.cone(t.x, t.z, (a[2] - a[1] / 2) * t.s, a[0] * t.s, a[1] * t.s, 26);
+      FL.cone(t.x, t.z, (b[2] - b[1] / 2) * t.s, b[0] * t.s, b[1] * t.s, 20);
+      FL.cone(t.x, t.z, (c[2] - c[1] / 2) * t.s, c[0] * t.s, c[1] * t.s, 12);
+      FL.trunk(t.x, t.z, 0.15, 1.0 * t.s, 0.24 * t.s, 7);
+    }
+    blobs.forEach((b, i) => { if (!far(b)) FL.blob(b.x, b.y, b.z, b.s, i % 3 === 0 ? 30 : 18); });
+    for (const t of rounds) if (!far(t)) FL.trunk(t.x, t.z, 0.15, 1.2 * t.s, 0.24 * t.s, 8);
+    for (const b of trail.cherryBlooms || []) FL.blob(b.x, b.y, b.z, b.s * 0.9, 10);
+    const fairy = fairyPoints(FL);
+    fairy.visible = false; scene.add(fairy);
+    themeParts.xmas.push(fairy);
+    updaters.push((t) => { if (fairy.visible) fairy.userData.update(t); });
   }
 
   // ---------- 🎄 크리스마스: 광장 큰 트리 (가운데 전구 기둥을 감싼다) · 텐트 문 둘레 전구 줄과 리스 (평소에는 숨김)

@@ -950,8 +950,9 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
   });
   // 벚나무: 길 위로 휜 굵은 줄기 · 가지 + 크고 밝은 꽃구름, 가지 끝에 매달린 종이 등불
   T.set('cherry-tree');
+  const cherryBlooms = [];
   if (cherryTrees.length) {
-    const trunks = [], branches = [], blooms = [], lanterns2 = [], strings = [];
+    const trunks = [], branches = [], blooms = cherryBlooms, lanterns2 = [], strings = [];
     const bloomColors = ['#ffc0d9', '#ffb0cf', '#ffd6e6', '#f7a6c6', '#ffe4ee', '#ffcbe0'];
     const up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), q = new THREE.Quaternion(), eu = new THREE.Euler();
     const seg = (list, ax, ay, az, bx, by, bz, color) => { // a → b 를 잇는 기둥 (instanced 원기둥, 높이 1 기준)
@@ -1082,7 +1083,7 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
 
   T.set(null);
   return {
-    treeBlocked, heightAt, loop, spurs, chairs,
+    treeBlocked, heightAt, loop, spurs, chairs, cherryBlooms,
     /** 흔들의자 흔들기 (a: 기울기 rad) */
     rockChair(i, a) { const c = chairs[i]; if (c) c.rock.rotation.x = a; },
     setTheme(kind) {

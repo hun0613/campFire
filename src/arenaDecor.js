@@ -14,6 +14,7 @@ import { ARENA } from '../shared/config.js';
 import { DECK } from './elements/organisms/arena-stage.js';
 import { bake } from './arenaFood.js';
 import { tag } from './ds/tag.js';
+import { BulbList, fairyPoints } from './fairyLights.js';
 
 const BULBS = {
   clear: ['#ffd9a0', '#ffcf85', '#ffe6c2', '#ffb877'],
@@ -349,7 +350,7 @@ function buildSet(id, root, colliders) {
       corner: (x, z, sx) => snowman(x, z, sx * -0.4, 1.05),
       aisle: (x, z, i) => { cane(x, z, 1.2, x < 0 ? 0 : Math.PI); lamps.push({ x: x + (x < 0 ? 0.44 : -0.44), y: 1.08, z, r: 0.09, sy: 1, c: ['#ff3b3b', '#ffd23b', '#3bff6e'][i % 3] }); }, // 갈고리 끝 작은 전구
       side: (x, z) => tree(x, z, 1.05),
-      back: (x, z, sx) => { snowman(x, z, sx * 0.5, 1.15); block({ x, z, r: 0.9 }); gift(x + sx * 1.2, z + 1.4, 0.8, 0.6, 0.7, 2 + sx); gift(x - sx * 1.4, z + 1.2, 0.6, 0.8, 0.6, 3 - sx); },
+      back: () => {}, // 🎄 v1.32: 뒤쪽 가장자리는 크리스마스 마켓 오두막 줄 (아래 market)
     },
   }[id];
 
@@ -391,6 +392,7 @@ function buildSet(id, root, colliders) {
     const cloth = flagGeometry();
     const poleMat = toon('#26232a');
     FLAG_SPOTS.forEach((f, i) => {
+      if (id === 'christmas' && f.z > 360) return; // 🎄 뒤쪽 가장자리 깃발 자리는 마켓 오두막이 쓴다
       const g = sub(f.x, 0, f.z, f.ry);
       put(g, new THREE.SphereGeometry(0.34, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), poleMat, 0, 0, 0).scale.set(1, 0.42, 1); // 검은 둥근 물통 받침
       put(g, new THREE.CylinderGeometry(0.05, 0.05, 0.25, 8), poleMat, 0, 0.2, 0);
@@ -400,8 +402,69 @@ function buildSet(id, root, colliders) {
     });
   }
 
+  // ⑬ 🎄 크리스마스 마켓 (v1.32): 뒤쪽 가장자리에 눈 덮인 나무 오두막 줄 + 승강장 뒤 큰 트리
+  const warm = []; // 오두막 지붕 테두리 · 카운터의 따뜻한 큰 전구
+  let fairy = null;
+  if (id === 'christmas') {
+    const NAMES = ['뱅쇼', '진저쿠키', '군밤', '오너먼트', '수제 양초', '핫초코', '털장갑', '츄러스', '오르골', '트리 장식'];
+    const lit = (c, k) => toon(c, { emissive: new THREE.Color('#d9783a'), emissiveIntensity: k }); // 전구 불빛을 받은 듯 앞면이 까맣지 않게
+    const wood = lit('#7a4e2e', 0.09), woodD = lit('#5a3620', 0.1), counterM = lit('#6a4228', 0.2), snowM = M.white, awnR = toon('#c8202e', { side: THREE.DoubleSide }), awnW = toon('#f6efe2');
+    const inside = glowMat('#ffb862', 0.9);
+    const goodsM = ['#d8283b', '#e8b844', '#2a8a4e', '#f4efe1', '#c86a2a', '#8b5cc7'].map((c) => toon(c, { emissive: new THREE.Color(c), emissiveIntensity: 0.35 }));
+    const W = 3.8, D = 2.6, H = 2.3, a = 0.68, half = W / 2 + 0.35, rise = half * Math.tan(a);
+    const chalet = (x, z, ry, name, k) => {
+      const g = sub(x, 0, z, ry);
+      put(g, new THREE.BoxGeometry(W, H, 0.14), wood, 0, H / 2, -D / 2);                       // 뒤 벽
+      for (const sx of [-1, 1]) put(g, new THREE.BoxGeometry(0.14, H, D), wood, sx * W / 2, H / 2, 0); // 옆 벽
+      put(g, new THREE.PlaneGeometry(W - 0.3, 1.3), inside, 0, 1.55, -D / 2 + 0.09);           // 안쪽에서 새어 나오는 불빛
+      for (const y of [1.15, 1.75]) put(g, new THREE.BoxGeometry(W - 0.4, 0.06, 0.4), woodD, 0, y, -D / 2 + 0.3); // 선반
+      for (let i = 0; i < 9; i++) { const y = i < 5 ? 1.15 : 1.75, xx = -1.4 + (i % 5) * 0.7 + (i >= 5 ? 0.35 : 0), sz = 0.18 + ((i * 7 + k) % 3) * 0.06; put(g, new THREE.BoxGeometry(sz, sz * 1.2, sz), goodsM[(i + k) % goodsM.length], xx, y + 0.03 + sz * 0.6, -D / 2 + 0.3); }
+      put(g, new THREE.BoxGeometry(W, 1.0, 0.55), counterM, 0, 0.5, D / 2 - 0.28);                  // 카운터
+      for (let i = 0; i < 5; i++) put(g, new THREE.CylinderGeometry(0.11, 0.11, 0.18, 8), goodsM[(i + k + 2) % goodsM.length], -1.3 + i * 0.65, 1.09, D / 2 - 0.28); // 카운터 위 물건
+      // 지붕 (앞뒤로 뻗은 박공) + 눈
+      for (const sx of [-1, 1]) {
+        const len = half / Math.cos(a), cx = sx * half / 2, cy = H + rise / 2;
+        put(g, new THREE.BoxGeometry(len, 0.14, D + 0.9), woodD, cx, cy, 0.15, 0, 0, -sx * a);
+        put(g, new THREE.BoxGeometry(len * 0.96, 0.16, D + 0.95), snowM, cx - sx * 0.06 * Math.sin(a), cy + 0.13, 0.15, 0, 0, -sx * a);
+      }
+      const gab = new THREE.Shape(); gab.moveTo(-W / 2, 0); gab.lineTo(W / 2, 0); gab.lineTo(0, rise * (W / 2) / half); gab.closePath();
+      put(g, new THREE.ShapeGeometry(gab), wood, 0, H, D / 2 + 0.02);
+      // 지붕 앞 테두리 큰 전구 · 카운터 앞 전구
+      const toW = (lx, ly, lz) => { const c = Math.cos(ry), sn = Math.sin(ry); return { x: x + lx * c + lz * sn, y: ly, z: z - lx * sn + lz * c }; };
+      for (let i = 0; i <= 12; i++) { const u = i / 12, lx = -half + u * 2 * half, ly = H + (half - Math.abs(lx)) * Math.tan(a) - 0.12; warm.push(toW(lx, ly, D / 2 + 0.62)); }
+      for (let i = 0; i <= 9; i++) warm.push(toW(-W / 2 + 0.1 + (i / 9) * (W - 0.2), 1.0, D / 2 + 0.03));
+      // 빨간 차양 + 흰 물결 끝단
+      put(g, new THREE.BoxGeometry(W + 0.3, 0.06, 1.1), awnR, 0, H - 0.12, D / 2 + 0.45, 0.42);
+      for (let i = 0; i < 9; i++) put(g, new THREE.CylinderGeometry(0.21, 0.21, 0.05, 10, 1, false, 0, Math.PI), i % 2 ? awnW : awnR, -W / 2 + 0.05 + i * ((W + 0.2) / 8), H - 0.37, D / 2 + 0.95, Math.PI / 2, 0, 0);
+      // 이름판
+      const tex = textTexture(name, { w: 512, h: 150, size: 84, bg: '#f6e3bf', fg: '#7a2a1a', border: '#7a4e2e' });
+      put(g, new THREE.PlaneGeometry(1.7, 0.5), new THREE.MeshBasicMaterial({ map: tex }), 0, H + 0.55, D / 2 + 0.05);
+      for (const lx of [-1.1, 0, 1.1]) { const w = toW(lx, 0, 0); block({ x: w.x, z: w.z, r: 1.45 }); }
+    };
+    const xs = [-54, -44, -34, -24, -13.5, 13.5, 24, 44, 54]; // x 33 은 뚝딱이 장비 공방 자리 (마켓 줄의 한 칸처럼)
+    xs.forEach((x, i) => chalet(ARENA.x + x, 367.2, Math.PI, NAMES[i], i));
+    // 큰 트리: 승강장 뒤 (마당 밖), 금빛 · 빨간 장식볼 + 꼬마전구
+    const TX = ARENA.x, TZ = 381, ts = 3.6;
+    tree(TX, TZ, ts, { orn: true, snow: true });
+    const ornG = new THREE.SphereGeometry(0.26, 10, 8), ornM = [toon('#e8b844', { emissive: new THREE.Color('#8a5a10'), emissiveIntensity: 0.7 }), toon('#d8283b', { emissive: new THREE.Color('#6a0a14'), emissiveIntensity: 0.5 })];
+    let ok = 7;
+    for (const [r, h, y] of [[1.3, 1.6, 1.0], [1.0, 1.4, 1.9], [0.7, 1.2, 2.7]]) for (let i = 0; i < 14; i++) {
+      const f = 0.15 + ((ok = (ok * 16807) % 2147483647) / 2147483647) * 0.75, an = i * 2.39 + y, rr = r * (1 - f) * ts + 0.12;
+      add(ornG, ornM[i % 2], TX + Math.cos(an) * rr, (y - h / 2 + f * h) * ts, TZ + Math.sin(an) * rr);
+    }
+    const FL = new BulbList(901, 1);
+    for (const [r, h, y] of [[1.3, 1.6, 1.0], [1.0, 1.4, 1.9], [0.7, 1.2, 2.7]]) FL.cone(TX, TZ, (y - h / 2) * ts, r * ts, h * ts, 260);
+    fairy = fairyPoints(FL, { size: 0.55 });
+  }
+
   bake(group);
   group.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+  if (fairy) group.add(fairy);
+  if (warm.length) {
+    const wm = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd59a').multiplyScalar(2.6) }), warm.length);
+    warm.forEach((b, i) => wm.setMatrixAt(i, new THREE.Matrix4().makeTranslation(b.x, b.y, b.z)));
+    group.add(wm);
+  }
   const pal = BULBS[id];
   const bm = new THREE.InstancedMesh(new THREE.SphereGeometry(0.075, 6, 5), new THREE.MeshBasicMaterial({ color: '#ffffff' }), Math.max(1, bulbs.length));
   const mx = new THREE.Matrix4(), base = bulbs.map((_, i) => new THREE.Color(pal[i % pal.length]).multiplyScalar(2.4));
@@ -421,7 +484,7 @@ function buildSet(id, root, colliders) {
   group.add(lampMesh, pool);
   tag(group, `arena-decor-${id}`);
   root.add(group);
-  return { group, bm, base, n: bulbs.length, lamps, lampMesh, pool };
+  return { group, bm, base, n: bulbs.length, lamps, lampMesh, pool, fairy };
 }
 
 /** 테마별 장식 묶음 넷을 미리 만들어 두고 (부딪힘 판정에 들어가야 해서), 지금 테마 묶음만 보인다 */
@@ -435,6 +498,7 @@ export function buildArenaDecor(root, { colliders, lowSpec = false }) {
     /** walkers: 지금 아레나에서 걷는 사람들 위치 [{x, z}] — 4.5m 안에 오면 그 등이 켜지고, 떠나면 몇 초 뒤 천천히 꺼진다 */
     update(dt, t, walkers = []) {
       if (!cur || !cur.group.visible) return;
+      cur.fairy?.userData.update(t);
       if (cur.lamps.length) {
         let dirty = false;
         cur.lamps.forEach((L, i) => {

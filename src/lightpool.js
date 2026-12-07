@@ -37,7 +37,7 @@ export class LightPool {
   }
 
   /**
-   * @param {{pos:THREE.Vector3,color:THREE.Color,intensity:number|(()=>number),distance:number}[]} spots
+   * @param {{pos:THREE.Vector3,color:THREE.Color,intensity:number|(()=>number),distance:number,pin?:number}[]} spots
    */
   update(dt, focus, spots) {
     // 가까운 자리 고르기는 0.25초마다
@@ -47,7 +47,7 @@ export class LightPool {
       this.want = spots
         .map((s) => ({ s, d: s.pos.distanceTo(focus) }))
         .filter((o) => o.d < o.s.distance + 30)
-        .sort((a, b) => a.d - b.d)
+        .sort((a, b) => a.d - (a.s.pin || 0) - (b.d - (b.s.pin || 0))) // pin: 그만큼 가까운 것처럼 먼저 켠다 (아레나 무대 앞처럼 늘 밝아야 하는 곳)
         .slice(0, this.n)
         .map((o) => o.s);
     }
