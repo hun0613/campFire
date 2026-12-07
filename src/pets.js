@@ -119,10 +119,13 @@ function buildBlock() {
 
 const lerpAngle = (a, b, k) => { let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI; if (d < -Math.PI) d += Math.PI * 2; return a + d * k; };
 
+/** 주인을 따라다닐 때 자리 [옆, 뒤]: 첫째 오른쪽 뒤 · 둘째 왼쪽 뒤 · 셋째 넷째는 뒷줄 */
+const FOLLOW = [[0.85, -0.95], [-0.85, -0.95], [0.45, -1.8], [-0.45, -1.8]];
+
 /** 한 사람의 펫 하나 */
 export class Pet {
   constructor(scene, k, side = 1) {
-    this.k = k; this.scene = scene; this.side = side;
+    this.k = k; this.scene = scene; this.side = side; this.slot = 0;
     Object.assign(this, buildModel(k));
     scene.add(this.root);
     this.t = Math.random() * 10; this.chopT = 0; this.placed = false; this.moving = false; this.cheer = 0;
@@ -175,7 +178,9 @@ export class Pet {
       if (this.block) { this.block.g.position.y = heightAt(h.x, h.z); this.block.g.visible = visible; }
     } else {
       // 주인 옆 뒤 (주인이 장작을 팰 때는 바로 옆에 붙어서)
-      const near = owner.chopping ? { s: 0.95, b: -0.15 } : { s: 0.85 * this.side, b: -0.95 };
+      // v1.32.1 여러 마리: 자리(slot)마다 주인 옆 뒤 · 뒷줄로 나눠 선다. 첫 펫은 주인이 장작을 팰 때 바로 옆에 붙는다
+      const [ss, sb] = FOLLOW[(this.slot || 0) % FOLLOW.length];
+      const near = owner.chopping && !this.slot ? { s: 0.95, b: -0.15 } : { s: ss * this.side, b: sb };
       const sn = Math.sin(owner.ry), cs = Math.cos(owner.ry);
       tx = owner.x - cs * near.s + sn * near.b; tz = owner.z + sn * near.s + cs * near.b;
       visible = owner.visible; chopping = owner.chopping;

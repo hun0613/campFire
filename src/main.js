@@ -824,7 +824,7 @@ net.on('ride', (m) => {
       state.ride = m.slot; state.rideOff = null; state.rideSent = null;
       setView(false, { silent: true });
       cam.pitch = Math.max(cam.pitch, 0.35); cam.dist = Math.max(cam.dist, 15); // 커진 열기구가 다 보이게
-      UI.toast(`🎈 열기구에 탔어요! ${arena.b.at ? `${Math.ceil(arena.b.next)}초 뒤 출발해요 · ` : ''}바구니 안에서 걸어 다닐 수 있어요 · 출발 전엔 ${isTouch ? '버튼을 눌러' : 'Space로'} 내릴 수 있어요${petMeshes.get(state.myId) && !petMeshes.get(state.myId).hunt ? ' · 🐾 펫은 머리 위에 폴짝!' : ''}`, 3800);
+      UI.toast(`🎈 열기구에 탔어요! ${arena.b.at ? `${Math.ceil(arena.b.next)}초 뒤 출발해요 · ` : ''}바구니 안에서 걸어 다닐 수 있어요 · 출발 전엔 ${isTouch ? '버튼을 눌러' : 'Space로'} 내릴 수 있어요${petsOf(state.myId).some((p) => !p.hunt) ? ' · 🐾 펫은 머리 위에 폴짝!' : ''}`, 3800);
       track('balloon_board', { from: state.zone });
     } else {
       state.ride = null;
@@ -1058,21 +1058,26 @@ $('exGo').onclick = doExchange;
 $('exClose').onclick = closeExchange;
 
 // ---------------------------------------------------------------- 🐾 마시멜로 펫 (v1.28)
-// 펫분양소(포포)에서 코인으로 분양 → 모든 펫이 각자 바구니에 장작을 모은다 (접속하지 않아도). 한 마리를 데리고 다닌다 (모두의 화면에 보임)
+// 펫분양소(포포)에서 코인으로 분양 → 모든 펫이 각자 바구니에 장작을 모은다 (접속하지 않아도). 여러 마리를 함께 데리고 다닌다 (v1.32.1, 모두의 화면에 보임)
 // 펫 위치는 서버로 보내지 않는다: 각자의 화면에서 주인을 보고 따라가게 그린다
-const petMeshes = new Map(); // 주인 id → Pet
+const petMeshes = new Map(); // 주인 id → Pet[] (데리고 다니는 순서)
+const petsOf = (id) => petMeshes.get(id) || [];
+const cheerPets = (id, k) => { for (const p of petsOf(id)) if (!k || p.k === k) p.celebrate(); };
 function setPetFor(id, pub) {
-  const cur = petMeshes.get(id);
-  const spot = pub?.hunt ? PET_HUNT_SPOTS[Math.abs(id) % PET_HUNT_SPOTS.length] : null; // 🪓 장작터는 주인 번호로 나눠 쓴다
-  if (cur && pub && cur.k === pub.k) { cur.lv = pub.lv; if (!!cur.hunt !== !!spot) cur.setHunt(spot); return; }
-  if (cur) { cur.dispose(); petMeshes.delete(id); }
-  if (!pub || !PET_BY_ID[pub.k]) return;
-  const p = new Pet(scene, pub.k, id === state.myId ? 1 : (id % 2 ? 1 : -1));
-  p.lv = pub.lv;
-  if (spot) p.setHunt(spot);
-  petMeshes.set(id, p);
+  const list = (!pub ? [] : Array.isArray(pub) ? pub : [pub]).filter((q) => q && PET_BY_ID[q.k]); // 예전 서버는 한 마리 객체
+  const cur = petsOf(id), next = [];
+  list.forEach((q, i) => {
+    const spot = q.hunt ? PET_HUNT_SPOTS[(Math.abs(id) + i * 2) % PET_HUNT_SPOTS.length] : null; // 🪓 장작터는 주인 번호 · 순서로 나눠 쓴다
+    let p = cur.find((x) => x.k === q.k);
+    if (!p) p = new Pet(scene, q.k, id === state.myId ? 1 : (id % 2 ? 1 : -1));
+    p.lv = q.lv; p.slot = i;
+    if (!!p.hunt !== !!spot || (spot && p.hunt !== spot)) p.setHunt(spot);
+    next.push(p);
+  });
+  for (const p of cur) if (!next.includes(p)) p.dispose();
+  if (next.length) petMeshes.set(id, next); else petMeshes.delete(id);
 }
-const pet$ = { list: [], on: null, bell: false, hunt: false, tab: 'mine', at: 0, fullSeen: new Set(), busy: false };
+const pet$ = { list: [], on: [], bell: false, hunt: false, tab: 'mine', at: 0, fullSeen: new Set(), busy: false };
 const petNow = () => Date.now() + state.clockOffset;
 // 🎈 열기구를 타면 펫은 주인 머리 위로 폴짝 (모자 높이만큼 더 위에)
 const HAT_TOP = { none: 0.38, straw: 0.52, beanie: 0.5, cap: 0.44 };
@@ -1093,9 +1098,8 @@ const fmtIv = (ms) => { const s = Math.round(ms / 1000); return s >= 60 ? `${Mat
 function updatePets(dt) {
   const now = petNow();
   const huntVisible = state.zone === 'camp' && state.ride == null && !state.tent; // 장작터는 캠핑장 바깥(텐트 밖)에서만 보인다
-  const myActive = pet$.list.find((q) => q.k === pet$.on);
-  const myWorking = !myActive || petWood(myActive, now) < PET_BY_ID[myActive.k].cap; // 바구니가 가득 차면 쉰다
-  for (const [id, pet] of petMeshes) {
+  const myWorking = (k) => { const q = pet$.list.find((x) => x.k === k); return !q || petWood(q, now) < PET_BY_ID[q.k].cap; }; // 바구니가 가득 차면 쉰다
+  for (const [id, team] of petMeshes) {
     let o;
     let perch = null;
     if (id === state.myId) {
@@ -1110,10 +1114,14 @@ function updatePets(dt) {
       o = { x: pos.x, z: pos.z, ry: r.ch.root.rotation.y, visible: r.ch.root.visible && (r.ride != null || !tentAt(r.tx, r.tz)), chopping: r.ch.action?.name === 'chop' };
       if (r.ride != null) perch = headTop(r.ch);
     }
-    pet.update(dt, o, (x, z) => world.heightAt(x, z), { huntVisible, working: id === state.myId ? myWorking : true, perch });
+    let up = 0; // 🎈 머리 위엔 차곡차곡 쌓는다
+    for (const pet of team) {
+      const pp = perch && !pet.hunt ? { ...perch, y: perch.y + up++ * 0.3 } : perch;
+      pet.update(dt, o, (x, z) => world.heightAt(x, z), { huntVisible, working: id === state.myId ? myWorking(pet.k) : true, perch: pp });
+    }
   }
   // 내 펫: 등에 진 장작 · 바구니가 찼을 때 한 번 알려 주기
-  const mine = petMeshes.get(state.myId);
+  const mine = petsOf(state.myId);
   pet$.tick = (pet$.tick || 0) + dt;
   if (pet$.tick < 1) return;
   pet$.tick = 0;
@@ -1123,10 +1131,10 @@ function updatePets(dt) {
     total += w;
     const full = w >= D.cap;
     anyFull ||= full;
-    if (q.k === pet$.on && mine) mine.setFill(w / D.cap);
+    mine.find((p) => p.k === q.k)?.setFill(w / D.cap);
     if (full && !pet$.fullSeen.has(q.k)) {
       pet$.fullSeen.add(q.k);
-      if (pet$.at && now - pet$.at > 1500) { UI.toast(`🐾 ${D.name}의 바구니가 가득 찼어요! 🐾 버튼에서 장작 ${D.cap}개를 받아요`, 4200); if (q.k === pet$.on) mine?.celebrate(); }
+      if (pet$.at && now - pet$.at > 1500) { UI.toast(`🐾 ${D.name}의 바구니가 가득 찼어요! 🐾 버튼에서 장작 ${D.cap}개를 받아요`, 4200); cheerPets(state.myId, q.k); }
     } else if (!full) pet$.fullSeen.delete(q.k);
   }
   $('petCount').textContent = pet$.list.length ? total : '';
@@ -1145,12 +1153,13 @@ function renderPets() {
     for (const P of PETS) {
       const q = pet$.list.find((x) => x.k === P.id);
       if (!q) continue;
-      const w = petWood(q, now), full = w >= P.cap, on = pet$.on === P.id;
+      const w = petWood(q, now), full = w >= P.cap, on = pet$.on.includes(P.id);
       const nextMs = full ? 0 : q.iv - ((now - q.at) % q.iv);
       html += `<div class="pet-card${on ? ' on' : ''}">
         <div class="pc-top"><span class="pc-ico" style="background:${P.body}">${P.icon}</span><b>${P.name}</b><small>Lv.${q.lv}</small>
-          <button class="btn ghost small pc-pick" data-k="${P.id}">${on ? '함께 다니는 중' : '데리고 다니기'}</button></div>
-        <div class="pc-bar${full ? ' full' : ''}"><i style="width:${(w / P.cap) * 100}%"></i><span>🪵 ${w} / ${P.cap}${full ? ' · 가득!' : ''}</span></div>
+          <button class="btn ghost small pc-pick" data-k="${P.id}">${on ? '함께 다니는 중 ✓' : '데리고 다니기'}</button></div>
+        <div class="pc-row"><div class="pc-bar${full ? ' full' : ''}"><i style="width:${(w / P.cap) * 100}%"></i><span>🪵 ${w} / ${P.cap}${full ? ' · 가득!' : ''}</span></div>
+          <button class="btn small pc-take" data-k="${P.id}"${!w || pet$.busy ? ' disabled' : ''}>받기</button></div>
         <div class="pc-sub">${full ? '바구니가 가득 차서 쉬고 있어요 💤' : `장작 1개 / ${fmtIv(q.iv)} · 다음 장작까지 ${nextMs < 60e3 ? '1분 안' : `약 ${Math.ceil(nextMs / 60e3)}분`}`}</div>
         <div class="pc-xp"><i style="width:${q.need ? (q.cur / q.need) * 100 : 100}%"></i><span>${q.need ? `경험치 ${q.cur} / ${q.need}` : '최고 레벨 ✨'}</span></div>
       </div>`;
@@ -1169,19 +1178,22 @@ function renderPets() {
   }
   if (html !== pet$.html) { pet$.html = html; $('petList').innerHTML = html; } // 바뀐 게 있을 때만 (누르는 중인 버튼이 사라지지 않게)
   const total = pet$.list.reduce((s, q) => s + petWood(q, now), 0);
-  $('petTake').textContent = total ? `🪵 모은 장작 받기 (${total}개)` : '🪵 아직 모은 장작이 없어요';
+  $('petTake').textContent = total ? `🪵 모두 받기 (${total}개)` : '🪵 아직 모은 장작이 없어요';
   $('petTake').disabled = !total || pet$.busy;
   $('petFoot').classList.toggle('hidden', pet$.tab !== 'mine' || !pet$.list.length);
   $('petHunt').checked = pet$.hunt;
-  $('petHunt').disabled = !pet$.on;
-  $('petHuntSub').textContent = !pet$.on ? '데리고 다니는 펫을 먼저 골라 주세요'
-    : pet$.hunt ? `${PET_BY_ID[pet$.on].name}가 장작 마당 옆에서 패는 중 · ${PET_HUNT_SPEED}배 빠르게 (게임을 나가면 멈춰요)`
-      : `게임 중에 켜면 ${PET_BY_ID[pet$.on].name}가 장작 마당에서 직접 패요 · ${PET_HUNT_SPEED}배 빠르게`;
+  $('petHunt').disabled = !pet$.on.length;
+  const team = teamName();
+  $('petHuntSub').textContent = !pet$.on.length ? '데리고 다니는 펫을 먼저 골라 주세요'
+    : pet$.hunt ? `${team}가 장작 마당 옆에서 패는 중 · ${PET_HUNT_SPEED}배 빠르게 (게임을 나가면 멈춰요)`
+      : `게임 중에 켜면 ${team}가 장작 마당에서 직접 패요 · ${PET_HUNT_SPEED}배 빠르게`;
   const pushOk = !!state.pushKey && canPush();
   $('petBellRow').classList.toggle('hidden', !pushOk || !pet$.list.length);
   if (!pet$.bellBusy) $('petBell').checked = pet$.bell; // 켜는 중(구독 만드는 데 몇 초)에는 누른 그대로 둔다
   $('petBell').disabled = !!pet$.bellBusy;
 }
+/** 데리고 다니는 펫 이름 (여러 마리면 「말랑이 · 딸기말랑」) */
+function teamName() { return pet$.on.map((k) => PET_BY_ID[k]?.name).filter(Boolean).join(' · ') || '펫'; }
 function openPets(tab) {
   pet$.tab = tab || (pet$.list.length || !nearPetShop() ? 'mine' : 'shop');
   if (tab === 'shop') { faceTo(PET_SHOP.x, PET_SHOP.z); petShop.ch.play('wave'); }
@@ -1194,19 +1206,19 @@ function openPets(tab) {
 function closePets() { $('petPanel').classList.add('hidden'); }
 net.on('pets', (m) => {
   const wasHunt = pet$.hunt;
-  pet$.list = m.pets || []; pet$.on = m.on || null; pet$.bell = !!m.bell; pet$.hunt = !!m.hunt; pet$.at = petNow();
+  pet$.list = m.pets || []; pet$.on = Array.isArray(m.on) ? m.on : m.on ? [m.on] : []; pet$.bell = !!m.bell; pet$.hunt = !!m.hunt; pet$.at = petNow();
   $('petBtn').classList.toggle('hidden', !pet$.list.length); // 🐾 버튼은 펫을 분양받은 뒤에만
   if (pet$.list.length && !pet$.bell && !pet$.autoBellTried) { pet$.autoBellTried = true; autoPetBell(false); } // 이미 허용된 기기는 조용히 켠다
   // 🪓 자동 장작 패기: 다시 들어오면 지난번 스위치대로 (기기에 기억)
-  if (!pet$.huntAsked && pet$.on && !pet$.hunt && store.get('petHunt', false)) { pet$.huntAsked = true; net.send({ t: 'petHunt', on: true }); }
+  if (!pet$.huntAsked && pet$.on.length && !pet$.hunt && store.get('petHunt', false)) { pet$.huntAsked = true; net.send({ t: 'petHunt', on: true }); }
   pet$.huntAsked = true;
   if (pet$.hunt !== wasHunt && pet$.at) $('petBtn').classList.toggle('hunting', pet$.hunt);
   if (petIsOpen()) renderPets();
 });
 net.on('pet', (m) => {
-  const was = petMeshes.get(m.id)?.lv;
+  const was = new Map(petsOf(m.id).map((p) => [p.k, p.lv]));
   setPetFor(m.id, m.pet);
-  if (m.pet && was && m.pet.lv > was) petMeshes.get(m.id)?.celebrate();
+  for (const p of petsOf(m.id)) if (was.get(p.k) && p.lv > was.get(p.k)) p.celebrate();
 });
 net.on('petBought', (m) => {
   const P = PET_BY_ID[m.k];
@@ -1214,7 +1226,7 @@ net.on('petBought', (m) => {
   if (me) floatText(`-${P.price} 🪙`, me.char.root.position.clone().setY(me.char.root.position.y + 2.55));
   sound.gift(); petShop.ch.play('hop');
   petShop.ch.say(['잘 부탁해, 말랑아! 🐾', '많이 아껴 줘요 🤍', '장작을 열심히 모아 줄 거예요 🪵'][(Math.random() * 3) | 0]);
-  setTimeout(() => petMeshes.get(state.myId)?.celebrate(), 300);
+  setTimeout(() => cheerPets(state.myId, m.k), 300);
   track('pet_adopt', { pet: m.k, price: P.price, first: !!m.first });
   pet$.tab = 'mine';
 });
@@ -1223,10 +1235,10 @@ net.on('petTook', (m) => {
   pet$.busy = false;
   const got = m.hand + m.store;
   if (got) {
-    UI.toast(`🐾 펫들이 모은 장작 ${got}개를 받았어요!${m.store ? ` (손에 ${m.hand}개 · 창고에 ${m.store}개)` : ''}${m.left ? ` 손과 창고가 가득 차서 ${m.left}개는 바구니에 두었어요` : ''}`, 3800);
+    UI.toast(`🐾 ${m.k ? PET_BY_ID[m.k]?.name || '펫' : '펫들'}이 모은 장작 ${got}개를 받았어요!${m.store ? ` (손에 ${m.hand}개 · 창고에 ${m.store}개)` : ''}${m.left ? ` 손과 창고가 가득 차서 ${m.left}개는 바구니에 두었어요` : ''}`, 3800);
     if (me) floatText(`+${got} 🪵`, me.char.root.position.clone().setY(me.char.root.position.y + 2.55));
-    sound.wood(); petMeshes.get(state.myId)?.celebrate();
-    track('pet_take', { n: got });
+    sound.wood(); cheerPets(state.myId, m.k);
+    track('pet_take', { n: got, pet: m.k || 'all' });
   } else UI.toast(m.left ? `손(${CFG.MAX_WOOD}개)과 창고(${CFG.MAX_STORED}개)가 가득 찼어요 · 장작을 좀 쓰고 받아요` : '아직 모은 장작이 없어요 🪵', 3200);
 });
 net.on('petLevel', (m) => {
@@ -1245,8 +1257,9 @@ $('petBtn').onclick = () => (petIsOpen() ? closePets() : openPets());
 $('petClose').onclick = closePets;
 for (const t of $('petPanel').querySelectorAll('.ex-tab')) t.onclick = () => { pet$.tab = t.dataset.tab; renderPets(); };
 $('petList').addEventListener('click', (e) => {
-  const pick = e.target.closest('.pc-pick'), buy = e.target.closest('.pc-buy');
-  if (pick) { const k = pick.dataset.k; net.send({ t: 'petPick', k: pet$.on === k ? null : k }); track('pet_pick', { pet: k }); }
+  const pick = e.target.closest('.pc-pick'), buy = e.target.closest('.pc-buy'), take = e.target.closest('.pc-take');
+  if (pick) { const k = pick.dataset.k, on = !pet$.on.includes(k); net.send({ t: 'petPick', k, on }); track('pet_pick', { pet: k, on }); }
+  if (take) { pet$.busy = true; take.disabled = true; $('petTake').disabled = true; net.send({ t: 'petTake', k: take.dataset.k }); setTimeout(() => { pet$.busy = false; }, 1500); } // 고른 펫의 바구니에서만
   if (buy) {
     const P = PET_BY_ID[buy.dataset.k];
     if (state.inv.coins < P.price) { UI.toast(`🪙 코인이 ${P.price}개 필요해요`); return; }
@@ -1260,8 +1273,8 @@ $('petHunt').onchange = () => {
   const on = $('petHunt').checked;
   store.set('petHunt', on);
   net.send({ t: 'petHunt', on });
-  UI.toast(on ? `🪓 ${PET_BY_ID[pet$.on]?.name || '펫'}가 장작 마당으로 장작을 패러 갔어요! 게임 중에는 ${PET_HUNT_SPEED}배 빨리 모아요` : `🐾 ${PET_BY_ID[pet$.on]?.name || '펫'}가 다시 옆으로 돌아왔어요`, 3400);
-  track('pet_hunt', { on, pet: pet$.on });
+  UI.toast(on ? `🪓 ${teamName()}가 장작 마당으로 장작을 패러 갔어요! 게임 중에는 ${PET_HUNT_SPEED}배 빨리 모아요` : `🐾 ${teamName()}가 다시 옆으로 돌아왔어요`, 3400);
+  track('pet_hunt', { on, pet: pet$.on.join(',') });
 };
 /**
  * 🔔 펫 바구니 알림은 기본으로 켠다 (사용자가 끈 적이 없으면). 브라우저 규칙상 알림 허용 질문은 사용자가 누른 순간에만 띄울 수 있어서
@@ -2455,13 +2468,11 @@ addEventListener('pointerdown', (e) => {
 
 // ---------------------------------------------------------------- 상호작용
 function findInteraction() { return findInteraction0(); }
-/** ⚔️ 공격할 도깨비: 근거리는 사거리 안 가장 가까운 것, 원거리는 화면이 보는 쪽 (캐릭터가 나를 보고 있으면 캐릭터가 보는 쪽)부터 */
+/** ⚔️ 공격할 도깨비: 근거리 · 원거리 모두 사거리 안에서 가장 가까운 것부터 (v1.32.1 — 원거리도 보는 쪽보다 가까운 도깨비 먼저) */
 function attackTarget() {
   if (!me || state.tent || state.sitting || state.lounge || state.ride != null) return null;
   const G = gearOf(), now = serverNow();
-  const view = cam.yaw + Math.PI, face = me.char.root.rotation.y;
-  const dirs = Math.cos(view - face) < 0 ? [face, view] : [view, face];
-  return G.kind === 'ranged' ? sprites.aim(me, state.zone, now, G.range, dirs) : sprites.nearest(me, state.zone, now, G.range);
+  return G.kind === 'ranged' ? sprites.aim(me, state.zone, now, G.range, []) : sprites.nearest(me, state.zone, now, G.range);
 }
 /** ⚔️ 사냥모드 (v1.31): 켜야 공격 안내와 모바일 공격 버튼이 나온다 (PC R · 모바일 ⚔️ 버튼). PC 에서 Ctrl 을 누르면 저절로 켜진다 */
 const huntBtn = document.createElement('button');

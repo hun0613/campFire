@@ -181,7 +181,7 @@ export function createSprites(scene0) {
       for (const o of [bodyM, topM, haloM, shadowM]) { o.count = n; o.visible = n > 0; o.instanceMatrix.needsUpdate = true; }
       if (haloM.instanceColor) haloM.instanceColor.needsUpdate = true;
     },
-    /** 🎯 원거리: 사거리 안에서 dirs 방향(앞의 것부터 ±63°)에 있는 도깨비. 그쪽에 없으면 어느 쪽이든 가장 가까운 도깨비 */
+    /** 🎯 원거리: 사거리 안에서 dirs 방향(앞의 것부터 ±63°)에 있는 도깨비. dirs 가 비었거나 그쪽에 없으면 어느 쪽이든 가장 가까운 도깨비 */
     aim(me, zone, now, range, dirs) {
       const near = [];
       for (const e of list) {

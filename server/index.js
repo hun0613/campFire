@@ -149,7 +149,7 @@ const pitOwnerKey = new Map(); // pitId -> pid (공개되지 않음)
 const sign = (pid, data) => crypto.createHmac('sha256', SAVE_SECRET).update(`${pid}|${data}`).digest('base64url');
 
 function snapshotOf(p) {
-  return { wood: p.wood, stored: p.stored, chops: p.chops, powders: p.powders, quest: p.quest, coins: p.coins, coinDay: p.coinDay, shareDay: p.shareDay, eggDay: p.eggDay || '', resDay: p.resDay || '', resMet: p.resMet || [], food: p.food || null, pets: p.pets || [], petOn: p.petOn || null, wands: p.wands | 0, gear: p.gear || [], gearOn: p.gearOn || 'hand' };
+  return { wood: p.wood, stored: p.stored, chops: p.chops, powders: p.powders, quest: p.quest, coins: p.coins, coinDay: p.coinDay, shareDay: p.shareDay, eggDay: p.eggDay || '', resDay: p.resDay || '', resMet: p.resMet || [], food: p.food || null, pets: p.pets || [], petOn: [...(p.petOn || [])], wands: p.wands | 0, gear: p.gear || [], gearOn: p.gearOn || 'hand' };
 }
 // 차단용 공개 표식: 기기 식별값(pid)에서 만든 짧은 값. pid 자체는 드러나지 않고, 다시 접속해도 같은 값이라 차단이 이어진다
 const tagOf = (pid) => (pid ? crypto.createHmac('sha256', SAVE_SECRET).update(`tag|${pid}`).digest('base64url').slice(0, 12) : null);
@@ -190,7 +190,7 @@ function validSnapshot(s) {
   const now = Date.now(), seen = new Set();
   const pets = (Array.isArray(s.pets) ? s.pets : []).filter((q) => q && PET_BY_ID[q.k] && !seen.has(q.k) && seen.add(q.k)).slice(0, PETS.length)
     .map((q) => ({ k: q.k, xp: Math.max(0, Math.min(1e6, q.xp | 0)), w: Math.max(0, Math.min(PET_BY_ID[q.k].cap, q.w | 0)), at: Number.isFinite(q.at) ? Math.min(now, Math.max(now - SAVE_TTL, q.at)) : now }));
-  const petOn = pets.some((q) => q.k === s.petOn) ? s.petOn : null;
+  const petOn = onList(s.petOn).filter((k) => pets.some((q) => q.k === k)); // v1.32.1: 여러 마리 (예전 백업은 한 마리 이름)
   const wands = Math.max(0, Math.min(WAND.max, s.wands | 0)); // 🪄 마법 지팡이 (v1.29, 예전 백업에는 없어서 0)
   // ⚔️ 장비 (v1.29): 산 장비 id 목록 · 든 장비 (맨손은 늘 있다)
   const gear = Array.isArray(s.gear) ? [...new Set(s.gear.filter((id) => GEAR_BY_ID[id] && id !== 'hand'))] : [];
@@ -246,12 +246,15 @@ setInterval(() => {
 // ---------------------------------------------------------------- 🐾 마시멜로 펫 (v1.28)
 // 펫은 접속하지 않아도 레벨에 맞는 속도로 바구니에 장작을 모은다 (서버 시각으로 지난 시간만큼 한꺼번에 셈). 바구니가 차면 멈춘다
 const petOf = (p, k) => (p.pets || []).find((q) => q.k === k);
+/** 데리고 다니는 펫 목록 (v1.32.1 여러 마리). 예전 저장은 한 마리 이름이라 목록으로 바꾼다 */
+function onList(v) { const a = Array.isArray(v) ? v : v ? [v] : []; return [...new Set(a.filter((k) => typeof k === 'string' && PET_BY_ID[k]))].slice(0, PETS.length); }
+const petIsOn = (p, k) => (p.petOn || []).includes(k);
 function petPub(p) {
-  const q = p.petOn && petOf(p, p.petOn);
-  return q ? { k: q.k, lv: petLevel(q.xp).lv, hunt: !!p.petHunt } : null;
+  const list = (p.petOn || []).map((k) => petOf(p, k)).filter(Boolean).map((q) => ({ k: q.k, lv: petLevel(q.xp).lv, hunt: !!p.petHunt }));
+  return list.length ? list : null;
 }
 /** 장작 1개 모으는 시간: 🪓 자동 장작 패기 중인 펫(게임 중 · 데리고 다니는 펫)은 PET_HUNT_SPEED 배 빠르게 */
-const petIv = (p, q) => petInterval(petLevel(q.xp).lv) / (p.petHunt && q.k === p.petOn ? PET_HUNT_SPEED : 1);
+const petIv = (p, q) => petInterval(petLevel(q.xp).lv) / (p.petHunt && petIsOn(p, q.k) ? PET_HUNT_SPEED : 1);
 /** 지난 시간만큼 장작 모으기 (모은 장작만큼 경험치도) */
 function settlePets(p, now = Date.now()) {
   for (const q of p.pets || []) {
@@ -277,7 +280,7 @@ function petInfo(p) {
 }
 function sendPets(p) {
   if (!p.ws) return;
-  send(p.ws, { t: 'pets', pets: petInfo(p), on: p.petOn || null, hunt: !!p.petHunt, bell: p.tag ? petPush.isOn(p.tag) : false, now: Date.now() });
+  send(p.ws, { t: 'pets', pets: petInfo(p), on: p.petOn || [], hunt: !!p.petHunt, bell: p.tag ? petPush.isOn(p.tag) : false, now: Date.now() });
   if (p.tag) petPush.schedule(p.tag, petDue(p));
 }
 /** 데리고 다니는 펫이 바뀌거나 레벨이 오르면 모두에게 */
@@ -584,7 +587,7 @@ function handle(ws, ctx, m) {
       wood: saved?.wood ?? 0, stored: saved?.stored ?? 0, chops: saved?.chops ?? 0, powders: saved?.powders ?? [], quest: saved?.quest ?? validQuest(null),
       coins: saved?.coins ?? 0, coinDay: saved?.coinDay ?? '', shareDay: saved?.shareDay ?? '', eggDay: saved?.eggDay ?? '',
       resDay: saved?.resDay ?? '', resMet: saved?.resMet ?? [], food: saved?.food ?? null,
-      pets: saved?.pets ?? [], petOn: saved?.petOn ?? null, wands: saved?.wands ?? 0, gear: saved?.gear ?? [], gearOn: saved?.gearOn ?? 'hand',
+      pets: saved?.pets ?? [], petOn: onList(saved?.petOn), wands: saved?.wands ?? 0, gear: saved?.gear ?? [], gearOn: saved?.gearOn ?? 'hand',
       lastTap: 0, lastCast: 0,
       tag: tagOf(pid), tent: null,
       lastChop: 0, lastChat: 0, joinedAt: Date.now(),
@@ -666,14 +669,16 @@ function handle(ws, ctx, m) {
         me.wood += 1;
         gained = 1;
         // 🐾 데리고 다니는 펫도 옆에서 같이 패며 경험치 +1 (레벨이 오르면 장작을 더 빨리 모은다)
-        const pet = me.petOn && petOf(me, me.petOn);
-        if (pet) {
-          settlePets(me, now);
+        const team = (me.petOn || []).map((k) => petOf(me, k)).filter(Boolean); // v1.32.1: 데리고 다니는 펫 모두
+        if (team.length) settlePets(me, now);
+        let up = false;
+        for (const pet of team) {
           const before = petLevel(pet.xp).lv;
           pet.xp += 1;
           const after = petLevel(pet.xp).lv;
-          if (after > before) { petChanged(me); send(ws, { t: 'petLevel', k: pet.k, lv: after }); sendPets(me); }
+          if (after > before) { up = true; send(ws, { t: 'petLevel', k: pet.k, lv: after }); }
         }
+        if (up) { petChanged(me); sendPets(me); }
       }
       // split: 이번 도끼질로 통나무가 갈라졌는지 (다른 사람 화면에서도 쪼개지는 연출)
       broadcast({ t: 'act', id: me.id, a: 'chop', stump: m.stump | 0, split: !!gained }, ws);
@@ -1150,29 +1155,30 @@ function handle(ws, ctx, m) {
       me.coins -= D.price;
       settlePets(me, now);
       me.pets = [...(me.pets || []), { k: D.id, xp: 0, w: 0, at: now }];
-      const first = !me.petOn;
-      me.petOn = D.id; // 새로 분양받은 펫을 바로 데리고 다닌다
+      const first = !(me.petOn || []).length;
+      me.petOn = [...(me.petOn || []), D.id]; // 새로 분양받은 펫도 바로 데리고 다닌다 (여러 마리)
       petChanged(me);
       send(ws, { t: 'petBought', k: D.id, first });
       send(ws, inv(me));
       sendPets(me);
       break;
     }
-    case 'petPick': { // 데리고 다닐 펫 바꾸기 (null 이면 모두 쉬게)
+    case 'petPick': { // 데리고 다닐 펫 넣고 빼기 (v1.32.1 여러 마리, k 가 null 이면 모두 쉬게)
       const k = m.k == null ? null : String(m.k);
       if (k && !petOf(me, k)) return;
-      if (now - (me.lastPetPick || 0) < 500) return;
+      if (now - (me.lastPetPick || 0) < 300) return;
       me.lastPetPick = now;
       settlePets(me, now); // 빠르기(자동 장작 패기)가 바뀌기 전까지 모은 것부터
-      me.petOn = k;
-      if (!k) me.petHunt = false;
+      const cur = me.petOn || [], on = k && (typeof m.on === 'boolean' ? m.on : !cur.includes(k));
+      me.petOn = !k ? [] : on ? [...new Set([...cur, k])] : cur.filter((x) => x !== k);
+      if (!me.petOn.length) me.petHunt = false;
       petChanged(me);
       send(ws, inv(me));
       sendPets(me);
       break;
     }
     case 'petHunt': { // 🪓 자동 장작 패기 스위치 (게임 중에만): 데리고 다니는 펫이 장작터에서 혼자 빨리 모은다
-      const on = !!m.on && !!me.petOn;
+      const on = !!m.on && !!(me.petOn || []).length;
       if (on === !!me.petHunt || now - (me.lastPetHunt || 0) < 500) { sendPets(me); return; }
       me.lastPetHunt = now;
       settlePets(me, now);
@@ -1194,7 +1200,7 @@ function handle(ws, ctx, m) {
         left += q.w;
         if (wasFull && q.w < PET_BY_ID[q.k].cap) q.at = now; // 가득 차서 멈춰 있던 펫은 지금부터 다시 모은다
       }
-      send(ws, { t: 'petTook', hand, store, left });
+      send(ws, { t: 'petTook', hand, store, left, k: m.k && petOf(me, m.k) ? m.k : null });
       send(ws, inv(me));
       sendPets(me);
       break;
