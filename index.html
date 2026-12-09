@@ -92,7 +92,7 @@
       <button class="gfx-opt" data-mode="mid" role="menuitemradio"><b>보통</b><span>휴대폰과 같은 설정</span></button>
       <button class="gfx-opt" data-mode="low" role="menuitemradio"><b>가벼움</b><span>그림자 끔 · 가장 부드럽게</span></button>
     </div>
-    <div id="mapPanel" class="panel"><canvas id="minimap"></canvas><button id="mapClose" class="icon-btn map-close" title="지도 닫기" aria-label="지도 닫기" data-icon="close"></button></div>
+    <div id="mapPanel" class="panel"><canvas id="minimap"></canvas><button id="mapFerry" class="map-ferry" type="button" title="호수 나루터(등불지기 하랑)까지 길 안내">🏮 호수 나루터 가는 길</button><button id="mapClose" class="icon-btn map-close" title="지도 닫기" aria-label="지도 닫기" data-icon="close"></button></div>
     <!-- 걸을 때 잠깐 뜨는 작은 원형 레이더 (모바일 · 좁은 PC 창): 내 주변만, 갈 곳은 테두리 화살표로 -->
     <canvas id="radar" aria-hidden="true"></canvas>
 
@@ -215,6 +215,7 @@
           <li>캠핑장은 <b>서울 날씨</b>를 따라 바뀌어요. 비가 오면 <b>☔ 우중캠핑장</b>(모닥불 천막 · 우비 · 빗소리, 천막 아래선 토독토독), 눈이 오면 <b>❄️ 설산캠핑장</b>(쌓인 눈 · 패딩)이 돼요</li>
           <li>걸을 때는 3인칭, <b>모닥불에 앉으면 1인칭</b>으로 바뀌어요. 앉아 있을 때 오른쪽 아래 작은 <b><span class="ico-chip" data-icon="camera"></span> / <span class="ico-chip" data-icon="eye"></span> 버튼</b>(PC는 <kbd>V</kbd>)으로 바꿀 수 있어요</li>
           <li><b>🌊 호수 산책로</b>: 북쪽 나무 문 두 곳으로 나가면 큰 호수를 한 바퀴 도는 길이 있어요 (걸어서 1분 남짓). <b>🌙 호숫가</b> 데크 끝 벤치에 앉으면 노을이 물에 비치고, <b>🌅 노을 지는 언덕</b>엔 고양이가 앉아 있어요 (벤치는 <kbd>Space</kbd>로 앉아요). <b>🌸 벚꽃길</b> · <b>🌼 데이지 꽃밭</b> · <b>💗 핑크뮬리 들판</b> · <b>🍂 억새 · 댑싸리 들판</b> · <b>🌾 갈대밭</b> · <b>🌉 개울 다리</b>를 지나요. 돌아올 땐 갈림길의 「불멍존 · 캠핑장」 팻말을 따라와요</li>
+          <li><b>🛶 호수 나루터 · 🏮 소원 등불</b>: 호수 동쪽 <b>🌉 개울 다리</b> 옆 나루터에서 등불지기 <b>하랑</b>에게 🏮 등불(🪙1)을 사며 글씨 · 그림을 적어요. 잔교 옆 <b>🛶 작은 배</b>를 타고 넓은 호수 어디로든 노를 저어 가서, 마음에 드는 곳에서 오른쪽 <b>「🏮 날리기」</b> 버튼을 눌러 날려요 (호숫가에서 바로 날려도 돼요). 배는 잔교나 호숫가 데크에 대면 내려요. 길을 모르면 지도의 <b>「🏮 호수 나루터 가는 길」</b>을 누르세요 (지도의 다른 장소 아이콘을 눌러도 길을 알려 줘요)</li>
           <li><b>😊 감정 표현</b>: PC는 채팅창 옆 <span class="ico-chip" data-icon="smile"></span>(<kbd>T</kbd>), 휴대폰은 <span class="ico-chip" data-icon="chat"></span>를 열면 입력창 위에 나와요. 인사 · 좋아요 · 웃겨요 · 사랑해요 · 박수 · 놀라워요 · 슬퍼요 · 졸려요를 머리 위 이모지와 몸짓으로 보여 줘요</li>
           <li>화면이 버벅이면 오른쪽 위 <b><span class="ico-chip" data-icon="gfx"></span> 화질 버튼</b>을 눌러 보세요. <b>자동</b>(처음 설정)이면 느릴 때 알아서 한 단계씩 낮추고, <b>높음 · 보통 · 가벼움</b>을 직접 고를 수도 있어요</li>
           <li>화면을 위로 끌어 올리면 <b>밤하늘</b>을 올려다볼 수 있어요. 은하수와 별자리, 가끔 떨어지는 별똥별 🌠</li>
@@ -228,6 +229,7 @@
         <button class="install-btn link-btn hidden" data-icon="install">홈 화면에 앱으로 설치하기 <small>전체 화면으로 즐겨요</small></button>
         <div class="help-legal">🚨 불편한 캠퍼는 채팅에서 이름을 눌러 차단 · 신고할 수 있어요 · <a href="/privacy" target="_blank" rel="noopener">개인정보처리방침</a> · 문의 <a href="mailto:enjoycampfire@gmail.com">enjoycampfire@gmail.com</a></div>
         <button class="btn" id="helpClose">알겠어요!</button>
+        <button class="btn ghost wn-again" id="newsAgain" type="button">✨ 이번 업데이트 소식 보기</button>
       </div>
     </div>
   </div>
@@ -324,6 +326,18 @@
     </div>
   </div>
 
+  <!-- ✨ 업데이트 소식 (v1.34): 업데이트 뒤 처음 들어오면 한 번, 옆으로 넘겨 보는 스크린샷 + 설명 (src/whatsNew.js) -->
+  <div id="whatsNew" class="overlay hidden" role="dialog" aria-modal="true" aria-label="업데이트 소식">
+    <div class="card wn-card">
+      <div class="wn-track" id="wnTrack" aria-live="polite"></div>
+      <div class="wn-dots" id="wnDots"></div>
+      <div class="wn-nav">
+        <button class="btn ghost" id="wnPrev" type="button">‹ 이전</button>
+        <button class="btn" id="wnNext" type="button">다음 ›</button>
+      </div>
+    </div>
+  </div>
+
   <div id="blockModal" class="overlay hidden">
     <div class="card help-card block-card">
       <div class="title small"><span id="blockName"></span>님</div>
@@ -349,6 +363,36 @@
       <button class="btn ghost" id="blockCancel" type="button">취소</button>
     </div>
   </div>
+
+  <!-- 🏮 소원 등불 (v1.34): 등불지기에게 받은 등불에 그림 · 글씨를 적어 호수 위 · 호숫가 어디서든 날린다 -->
+  <div id="wishModal" class="overlay hidden">
+    <div class="card help-card wish-card">
+      <div class="title small" id="wishTitle">🏮 등불에 마음 적기</div>
+      <div class="wish-paper" id="wishPaper">
+        <canvas id="wishCanvas" width="512" height="352" aria-label="등불 그림판 (손가락 · 마우스로 그려요)"></canvas>
+        <div class="wish-line"><input id="wishText" type="text" maxlength="40" placeholder="한 줄 적기 · 예) 올해도 수고했어, 나 🌙" spellcheck="false" autocomplete="off" enterkeyhint="done"><span id="wishCount" class="wish-count">0/40</span></div>
+      </div>
+      <div class="wish-tools" id="wishTools">
+        <div class="wish-inks" id="wishInks"></div>
+        <div class="wish-widths" id="wishWidths"></div>
+        <button type="button" class="wish-tool" id="wishUndo" title="되돌리기">↶</button>
+        <button type="button" class="wish-tool" id="wishClear" title="그림 지우기">🗑</button>
+      </div>
+      <div class="wish-row"><div class="wish-colors" id="wishColors"></div><label class="wish-priv"><input type="checkbox" id="wishPriv"> 🔒 나만 보기</label></div>
+      <div id="wishErr" class="mm-err hidden"></div>
+      <div class="wish-btns"><button class="btn ghost" id="wishClose" type="button">닫기</button><button class="btn" id="wishSend" type="button">🏮 등불 날리기</button></div>
+    </div>
+  </div>
+  <div id="wishRead" class="overlay hidden">
+    <div class="card help-card wish-card">
+      <div class="title small">🏮 하늘로 올라가는 등불</div>
+      <div class="wish-paper read" id="wishReadPaper"><canvas id="wishReadCanvas" width="512" height="352"></canvas><div id="wishReadText"></div></div>
+      <div class="gb-sub" id="wishReadSub"></div>
+      <button class="btn ghost" id="wishReadClose" type="button">닫기</button>
+      <button class="wish-report" id="wishReport" type="button">🚨 신고하기</button>
+    </div>
+  </div>
+  <button id="lanternBtn" class="lantern-btn hidden" type="button" title="여기서 등불 날리기">🏮 날리기 <b id="lanternN">1</b></button>
 
   <div id="boardModal" class="overlay hidden">
     <div class="card help-card gb-card board-card">

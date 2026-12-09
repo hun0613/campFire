@@ -339,9 +339,10 @@ const EVENT_LABEL = {
   powder_use: '✨ 마법 가루', guestbook_write: '📖 방명록', music_play: '🎶 노래 틀기', view_toggle: '👁️ 시점 전환', stargaze: '🌌 하늘 보기', board_open: '📌 게시판 열기', quest_done: '💜 루미의 부탁', share: '💌 친구 초대',
   shop_open: '✨ 루미 공방 열기', powder_buy: '🪙 가루 사기', coin_share_bonus: '🪙 공유 보너스', tent_enter: '🏕️ 텐트 들어가기', tent_sit: '🛋️ 텐트 소파', block: '🚫 차단', fire_feed: '🪵 장작 더 넣기', emote: '😊 감정 표현', trail_enter: '🌊 호수 산책로 들어가기', trail_spot: '⭐ 산책로 쉼터', npc_talk: '🏡 주민과 이야기', gfx_set: '🖥️ 화질 고르기', gfx_auto: '🖥️ 자동 화질 낮춤', balloon_board: '🎈 열기구 타기', balloon_arrive: '🎈 열기구 도착', arena_timetable: '🎤 타임테이블 팻말', arena_booth: '🎤 무대 신청 부스', arena_apply: '🎤 무대 신청', festival_buy: '✦ 페스티벌 가루', jump: '🦘 점프', coin_exchange: '💱 장작 환전', food_buy: '🍢 음식 사기', food_eat: '😋 음식 다 먹기', exchange_open: '💱 환전 창 열기', festival_show: '✦ 페스티벌 쇼', push_subscribe: '🔔 알림 받기', report: '🚨 신고', pet_open: '🐾 펫 창 열기', pet_adopt: '🐾 펫 분양', pet_take: '🐾 펫 장작 받기', pet_pick: '🐾 데리고 다닐 펫', pet_level: '🐾 펫 레벨 업', pet_bell: '🐾 펫 알림', pet_hunt: '🪓 자동 장작 패기', push_join: '🔔 입장 때 알림 동의', sprite_catch: '🔥 불씨 도깨비 잡기', wand_cast: '🪄 지팡이 휘두르기', gear_open: '⚔️ 장비 공방 열기', gear_buy: '⚔️ 장비 사기', gear_equip: '⚔️ 장비 바꿔 들기', yard_enter: '🎪 부스 마당 들어가기',
 };
+Object.assign(EVENT_LABEL, { lantern_open: '🏮 등불 종이 열기', lantern_get: '🏮 등불 받기', lantern_release: '🏮 등불 날리기', lantern_read: '🏮 하늘 등불 읽기', row_start: '🛶 배 타기', row_end: '⚓ 배에서 내리기', map_nav: '🧭 지도 길 안내', news_open: '✨ 업데이트 소식 열기', news_close: '✨ 업데이트 소식 닫기' }); // v1.34
 const DEVICE_LABEL = { mobile: '📱 모바일', desktop: '💻 PC', tablet: '📟 태블릿' };
 const NVR_LABEL = { new: '🌱 처음 온 사람', returning: '🔁 다시 온 사람' };
-const RANGE_LABEL = { today: '오늘', '7d': '최근 7일', '28d': '최근 28일' };
+const RANGE_LABEL = { today: '오늘', '7d': '최근 7일', '28d': '최근 28일', '90d': '최근 90일', all: '전체 (11/06~)' };
 const num = (n) => Number(n || 0).toLocaleString('ko-KR');
 const pct = (r) => `${Math.round((r || 0) * 100)}%`;
 const dur = (sec) => {
@@ -434,7 +435,7 @@ function barList(items, { valueFmt = num, sub } = {}) {
     </li>`).join('')}</ul>`;
 }
 
-// 최근 14일 방문자 선 그래프 (한 줄, 마우스를 올리면 그날 숫자)
+// 일별 방문자 선 그래프 (14일~전체, 한 줄, 마우스를 올리면 그날 숫자)
 function trendChart(trend) {
   const W = 1100, H = 280, P = { l: 40, r: 16, t: 16, b: 30 };
   const max = Math.max(4, ...trend.map((d) => d.users));
@@ -448,11 +449,13 @@ function trendChart(trend) {
     return `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${P.l - 6}" y="${y(v) + 4}" class="axis" text-anchor="end">${v}</text>`;
   }).join('');
   const lab = (d) => `${Number(d.date.slice(4, 6))}/${Number(d.date.slice(6))}`;
-  const xl = trend.map((d, i) => (i % 2 === (trend.length - 1) % 2 ? `<text x="${x(i)}" y="${H - 8}" class="axis" text-anchor="middle">${lab(d)}</text>` : '')).join('');
+  const every = Math.max(2, Math.ceil(trend.length / 14)); // 날짜 글자는 14개 안팎만
+  const dotR = trend.length > 40 ? 2.5 : 4;
+  const xl = trend.map((d, i) => ((trend.length - 1 - i) % every === 0 ? `<text x="${x(i)}" y="${H - 8}" class="axis" text-anchor="middle">${lab(d)}</text>` : '')).join('');
   const hits = trend.map((d, i) => `<g class="pt" data-tip="${lab(d)} · 방문자 ${d.users}명 · 처음 온 사람 ${d.newUsers}명 · 입장 ${d.joins}번">
       <rect x="${x(i) - (W - P.l - P.r) / (trend.length - 1) / 2}" y="${P.t}" width="${(W - P.l - P.r) / (trend.length - 1)}" height="${H - P.t - P.b}" fill="transparent"/>
-      <circle cx="${x(i)}" cy="${y(d.users)}" r="4" class="dot"/></g>`).join('');
-  return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" class="trend" role="img" aria-label="최근 14일 일별 방문자">
+      <circle cx="${x(i)}" cy="${y(d.users)}" r="${dotR}" class="dot"/></g>`).join('');
+  return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" class="trend" role="img" aria-label="일별 방문자">
     ${grid}${xl}<polyline points="${pts}" class="line"/>${hits}</svg><div class="tip" hidden></div></div>`;
 }
 
@@ -631,6 +634,37 @@ function petSection(r) {
     </div>`;
 }
 
+// 🏮 호수 · 등불 · ✨ 업데이트 소식 (v1.34): 종이 열기 → 받기 → 배 타기 → 날리기, 배 위 · 호숫가 비율, 소식 창을 어디까지 봤는지
+function lakeSection(r) {
+  const ev = (n) => r.events.find((e) => e.name === n) || { count: 0, users: 0 };
+  const x = r.extras || {};
+  const steps = [['lantern_open', '🏮 하랑의 등불 종이 열기'], ['lantern_get', '🪙 등불 받기'], ['row_start', '🛶 작은 배 타기'], ['lantern_release', '🏮 등불 날리기'], ['lantern_read', '👀 하늘 등불 읽기']].map(([n, label]) => ({ label, ...ev(n) }));
+  const max = Math.max(1, ...steps.map((v) => v.users));
+  const funnel = `<ol class="quest-funnel">${steps.map((v, i) => `<li title="${esc(v.label)}: ${num(v.users)}명 · ${num(v.count)}번">
+      <span class="qf-no">${i + 1}</span><span class="bar-label">${esc(v.label)}</span>
+      <span class="bar-track"><span class="bar-fill${v.users ? '' : ' zero'}" style="width:${(v.users / max) * 100}%"></span></span>
+      <span class="bar-val">${num(v.users)}명</span></li>`).join('')}</ol>`;
+  const wait = (err) => `<p class="hint">${err ? '⏳ GA4 맞춤 측정기준이 막 등록돼 하루쯤 지나면 보여요' : '⏳ 데이터가 쌓이는 중이에요 (v1.34 이후)'}</p>`;
+  const WHERE = { on: '🛶 배 위에서', off: '🌊 호숫가 · 잔교에서' };
+  const where = (x.releaseBoat || []).filter((v) => WHERE[v.name]).map((v) => ({ label: WHERE[v.name], value: v.count, users: v.users }));
+  const whereBody = where.length ? barList(where, { valueFmt: (n) => `${num(n)}번`, sub: (v) => `${num(v.users)}명` }) : wait(x.lakeError);
+  // 소식 창: 몇 번째 장에서 닫았나 (마지막 장 = 끝까지 봄)
+  const at = new Map();
+  for (const v of x.newsAt || []) at.set(v.at, { at: v.at, of: v.of, count: (at.get(v.at)?.count || 0) + v.count });
+  const ats = [...at.values()].sort((a, b) => a.at - b.at);
+  const closes = ats.reduce((n, v) => n + v.count, 0), full = ats.filter((v) => v.of && v.at >= v.of).reduce((n, v) => n + v.count, 0);
+  const newsBody = ats.length ? barList(ats.map((v) => ({ label: `${v.at}번째 장${v.of && v.at >= v.of ? ' (끝까지)' : ''}`, value: v.count })), { valueFmt: (n) => `${num(n)}번` }) : wait(x.lakeError);
+  return `<div class="card">
+      <h2>🏮 호수 · 등불 · ✨ 소식 창 <small>${RANGE_LABEL[r.range]}</small>${help('v1.34 호수 · 등불 기능과 업데이트 소식 창이 쓰이는지 보는 칸이에요. 왼쪽은 하랑의 등불 종이를 연 사람 → 등불 받기 → 배 타기 → 날리기 → 하늘 등불 읽기까지 몇 명이 가는지, 오른쪽 위는 등불을 어디서 날렸는지, 아래는 업데이트 소식 창을 몇 번째 장에서 닫았는지예요 (마지막 장이면 끝까지 본 것).')}</h2>
+      <p class="peak">🏮 날린 등불 <b>${num(ev('lantern_release').count)}개</b> (${num(ev('lantern_release').users)}명) · 🪙 받은 등불 ${num(ev('lantern_get').count)}개 · 🛶 배 타기 ${num(ev('row_start').count)}번 · 🧭 지도 길 안내 ${num(ev('map_nav').count)}번 · ✨ 소식 창 ${num(ev('news_open').count)}번 열림${closes ? ` · 끝까지 본 비율 <b>${pct(full / closes)}</b>` : ''}</p>
+      <div class="hours-2">
+        <div><p class="hint" style="margin:0">등불을 날리기까지 (사람 수)</p>${funnel}</div>
+        <div><p class="hint" style="margin:0">어디서 날렸나</p>${whereBody}
+          <p class="hint" style="margin:12px 0 0">✨ 소식 창을 닫은 장${help('업데이트 뒤 처음 들어오면 뜨는 소식 창을 몇 번째 장에서 닫았는지예요. 앞 장에서 많이 닫으면 장 수를 줄이거나 첫 장을 더 끌리게 바꿔 볼 수 있어요.')}</p>${newsBody}</div>
+      </div>
+    </div>`;
+}
+
 function renderStats$(d) {
   if (!d.status?.on) { $('statsBody').innerHTML = setupGuide(d.status || {}); $('statsUpdated').textContent = ''; return; }
   const r = d.report, rt = d.realtime;
@@ -662,7 +696,7 @@ function renderStats$(d) {
     </div>
 
     <div class="card">
-      <h2>최근 14일 방문자${help('날짜별 방문자 수예요. 점에 마우스를 올리면 그날 처음 온 사람과 입장 횟수도 보여요. 오늘 숫자는 GA4가 처리하는 동안 늦게 채워져요.')}</h2>
+      <h2>${r.trend.length > 14 ? `${RANGE_LABEL[r.range]} 방문자` : '최근 14일 방문자'}${help('날짜별 방문자 수예요. 점에 마우스를 올리면 그날 처음 온 사람과 입장 횟수도 보여요. 오늘 숫자는 GA4가 처리하는 동안 늦게 채워져요.')}</h2>
       ${trendChart(r.trend)}
     </div>
 
@@ -671,6 +705,7 @@ function renderStats$(d) {
     ${questSection(r)}
     ${arenaSection(r)}
     ${petSection(r)}
+    ${lakeSection(r)}
 
     <div class="stats-2">
       <div class="card">

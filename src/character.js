@@ -534,6 +534,14 @@ export class Character {
       bodyY = 0.06 + Math.sin(this.time * 1.2) * 0.005;
       lean = 0.04 + Math.sin(this.time * 0.6) * 0.02;
       headTilt = Math.sin(this.time * 0.5) * 0.06;
+      if (this.rowK != null) { // 🛶 작은 배에서 노 젓기 (rowboat.js 와 같은 박자): 손잡이를 가슴 앞에서 앞으로 밀었다가 → 들어 올려 끌어온다
+        const k = this.rowK, c = Math.cos(this.rowPh || 0), lift = Math.max(0, Math.sin(this.rowPh || 0));
+        const a = -1.05 - (c * 0.5 + 0.5) * 0.5 - lift * 0.12;
+        aL = aR = -0.55 + (a + 0.55) * k;
+        zL = -0.05 + 0.1 * k; zR = 0.05 - 0.1 * k; // 손이 노 손잡이 쪽으로 살짝 모인다
+        lean = 0.04 + (0.06 + c * 0.13) * k;
+        bodyY = 0.06 + lift * 0.012 * k;
+      }
     } else {
       const br = Math.sin(this.time * 2.2);
       bodyY = br * 0.008;

@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 const PROPERTY = String(process.env.GA_PROPERTY_ID || '').trim();
 const KEY = parseKey(process.env.GA_SA_KEY || '');
 const API = `https://analyticsdata.googleapis.com/v1beta/properties/${PROPERTY}`;
-const GAME_EVENTS = ['game_join', 'wood_chop', 'wood_store', 'fire_light', 'fire_sit', 'fire_stand', 'powder_use', 'guestbook_write', 'music_play', 'view_toggle', 'stargaze', 'board_open', 'quest_done', 'share', 'shop_open', 'powder_buy', 'coin_share_bonus', 'tent_enter', 'tent_sit', 'block', 'fire_feed', 'emote', 'trail_enter', 'trail_spot', 'npc_talk', 'gfx_set', 'gfx_auto', 'balloon_board', 'balloon_arrive', 'arena_timetable', 'arena_booth', 'arena_apply', 'festival_buy', 'jump', 'coin_exchange', 'food_buy', 'food_eat', 'exchange_open', 'festival_show', 'push_subscribe', 'push_join', 'report', 'pet_open', 'pet_adopt', 'pet_take', 'pet_pick', 'pet_level', 'pet_bell', 'pet_hunt', 'sprite_catch', 'wand_cast', 'gear_open', 'gear_buy', 'gear_equip', 'yard_enter']; // v1.23.1 (환전 창 · 페스티벌 쇼: v1.26) (jump: v1.23.4 · 환전 · 음식: v1.25): 주민 · 화질 · 열기구 · 아레나
+const GAME_EVENTS = ['game_join', 'wood_chop', 'wood_store', 'fire_light', 'fire_sit', 'fire_stand', 'powder_use', 'guestbook_write', 'music_play', 'view_toggle', 'stargaze', 'board_open', 'quest_done', 'share', 'shop_open', 'powder_buy', 'coin_share_bonus', 'tent_enter', 'tent_sit', 'block', 'fire_feed', 'emote', 'trail_enter', 'trail_spot', 'npc_talk', 'gfx_set', 'gfx_auto', 'balloon_board', 'balloon_arrive', 'arena_timetable', 'arena_booth', 'arena_apply', 'festival_buy', 'jump', 'coin_exchange', 'food_buy', 'food_eat', 'exchange_open', 'festival_show', 'push_subscribe', 'push_join', 'report', 'pet_open', 'pet_adopt', 'pet_take', 'pet_pick', 'pet_level', 'pet_bell', 'pet_hunt', 'sprite_catch', 'wand_cast', 'gear_open', 'gear_buy', 'gear_equip', 'yard_enter', 'lantern_open', 'lantern_get', 'lantern_release', 'lantern_read', 'row_start', 'row_end', 'map_nav', 'news_open', 'news_close']; // v1.23.1 (환전 창 · 페스티벌 쇼: v1.26) (jump: v1.23.4 · 환전 · 음식: v1.25): 주민 · 화질 · 열기구 · 아레나
 
 function parseKey(raw) {
   const s = String(raw).trim();
@@ -104,7 +104,8 @@ function rows(report) {
   });
 }
 const inList = (field, values) => ({ filter: { fieldName: field, inListFilter: { values } } });
-const RANGES = { today: 'today', '7d': '6daysAgo', '28d': '27daysAgo' };
+// all: 서비스를 연 날(2026-11-06)부터 오늘까지 (GA는 날짜 문자열도 받는다)
+const RANGES = { today: 'today', '7d': '6daysAgo', '28d': '27daysAgo', '90d': '89daysAgo', all: '2026-11-06' };
 
 const cache = new Map(); // key -> { at, data }
 const pending = new Map(); // key -> 진행 중인 조회 (관리 화면을 여러 번 열어도 같은 조회를 한 번만 보낸다)
@@ -124,13 +125,17 @@ async function cached(key, ttl, fn) {
   return p;
 }
 
-/** 기간 통계 (today | 7d | 28d) */
+/** 기간 통계 (today | 7d | 28d | 90d | all) */
 export function report(range = '7d') {
   const start = RANGES[range] || RANGES['7d'];
   return cached(`r:${range}`, 5 * 60_000, async () => {
     const dateRanges = [{ startDate: start, endDate: 'today' }];
-    const trendRange = [{ startDate: '13daysAgo', endDate: 'today' }];
-    const [a, b, c, h, d, em, sp, ar, fd, pt] = await Promise.all([
+    // 일별 추이: 최소 14일, 28일 · 90일 · 전체를 고르면 그 기간 전체
+    const span = range === 'all' ? Math.floor((Date.now() + 9 * 3600_000 - Date.UTC(2026, 10, 6)) / 86400_000) + 1
+      : range === '90d' ? 90 : range === '28d' ? 28 : 14;
+    const trendDays = Math.max(14, span);
+    const trendRange = [{ startDate: `${trendDays - 1}daysAgo`, endDate: 'today' }];
+    const [a, b, c, h, d, em, sp, ar, fd, pt, lk] = await Promise.all([
       call('batchRunReports', {
         requests: [
           // 0 요약
@@ -212,6 +217,13 @@ export function report(range = '7d') {
           { dateRanges, dimensions: [{ name: 'customEvent:pet' }], metrics: [{ name: 'eventCount' }, { name: 'totalUsers' }], dimensionFilter: inList('eventName', ['pet_adopt']) },
         ],
       }).catch((e) => ({ error: e.message })),
+      // 🏮 등불 · ✨ 소식 창 (v1.34 맞춤 측정기준 boat · at · of. 등록 전엔 실패할 수 있어 따로 조회)
+      call('batchRunReports', {
+        requests: [
+          { dateRanges, dimensions: [{ name: 'customEvent:boat' }], metrics: [{ name: 'eventCount' }, { name: 'totalUsers' }], dimensionFilter: inList('eventName', ['lantern_release']) },
+          { dateRanges, dimensions: [{ name: 'customEvent:at' }, { name: 'customEvent:of' }], metrics: [{ name: 'eventCount' }, { name: 'totalUsers' }], dimensionFilter: inList('eventName', ['news_close']) },
+        ],
+      }).catch((e) => ({ error: e.message })),
     ]);
 
     // 부탁별 완료 · 창고 동작 · 공유 방식 ('(not set)'은 맞춤 측정기준 등록 전 데이터)
@@ -233,6 +245,10 @@ export function report(range = '7d') {
     if (fd.error) extras.foodError = fd.error;
     extras.pets = pt.error ? null : pick(pt.reports[0], 'customEvent:pet');
     if (pt.error) extras.petError = pt.error;
+    extras.releaseBoat = lk.error ? null : pick(lk.reports[0], 'customEvent:boat');
+    extras.newsAt = lk.error ? null : rows(lk.reports[1]).filter((r) => r['customEvent:at'] && r['customEvent:at'] !== '(not set)')
+      .map((r) => ({ at: Number(r['customEvent:at']), of: Number(r['customEvent:of']) || 0, count: r.eventCount, users: r.totalUsers }));
+    if (lk.error) extras.lakeError = lk.error;
 
     // 0~23시를 빈 시간까지 채운다. 요일은 0=일요일
     let hours = null, weekdays = null, timeZone = null;
@@ -250,9 +266,9 @@ export function report(range = '7d') {
     const usersByDay = rows(b.reports[0]);
     const joinsByDay = new Map(rows(b.reports[1]).map((r) => [r.date, r.eventCount]));
 
-    // 14일을 빈 날까지 채운다
+    // 추이 기간을 빈 날까지 채운다
     const trend = [];
-    for (let i = 13; i >= 0; i--) {
+    for (let i = trendDays - 1; i >= 0; i--) {
       const d = new Date(Date.now() + 9 * 3600_000 - i * 86400_000); // 한국 날짜
       const key = d.toISOString().slice(0, 10).replace(/-/g, '');
       const u = usersByDay.find((r) => r.date === key);

@@ -29,6 +29,19 @@ export function softwareGL(given = null) {
 }
 
 /**
+ * 노트북 · 사무용 PC 의 내장 그래픽인지 (v1.34: 윈도우에서 버벅인다는 의견 — 대부분 인텔 내장 그래픽 노트북)
+ * 애플 M 칩 · 외장 그래픽(지포스 · 라데온 RX)은 높음 그대로
+ */
+export function integratedGPU(gl) {
+  try {
+    const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+    const r = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl?.getParameter(gl.RENDERER) || '');
+    if (/apple m\d|apple gpu|geforce|nvidia|quadro|radeon rx|radeon pro|arc\(tm\) a\d/i.test(r)) return false;
+    return /intel|uhd|iris|hd graphics|radeon\(tm\) graphics|radeon graphics|vega|mali|adreno|microsoft/i.test(r);
+  } catch { return false; }
+}
+
+/**
  * @param {{ isTouch: boolean }} o
  * @returns {{ mode: 'auto'|'high'|'mid'|'low', level: 'high'|'mid'|'low', soft: boolean, top: string }}
  */
@@ -41,6 +54,8 @@ export function initQuality({ isTouch, gl = null }) {
   const mode = LEVELS.includes(q) ? q : ['auto', ...LEVELS].includes(s.mode) ? s.mode : 'auto';
   let level = mode !== 'auto' ? mode : LEVELS.includes(s.auto) ? s.auto : top;
   if (mode === 'auto' && soft) level = 'low';
+  // 내장 그래픽 PC 는 처음부터 보통 (높음은 멀티샘플 4배 · 큰 그림자라 인텔 내장 그래픽에선 버벅인다. 빠르면 화질 버튼에서 높음으로)
+  if (mode === 'auto' && !isTouch && !LEVELS.includes(s.auto) && integratedGPU(gl)) level = 'mid';
   level = clamp(level);
   return { mode, level, soft, top };
 }
@@ -60,7 +75,7 @@ export class AutoQuality {
     this.reset(4000); // 처음 4초는 재지 않는다 (셰이더 준비 · 첫 로딩)
     this.slow = 0;
   }
-  reset(wait) { this.start = null; this.waitUntil = performance.now() + wait; this.frames = 0; this.want = 0; this.prev = null; }
+  reset(wait) { this.start = null; this.waitUntil = performance.now() + wait; this.frames = 0; this.want = 0; this.prev = null; this.hitches = 0; }
   /** 실제로 한 장 그릴 때마다: now (performance.now), target 이번 목표 fps */
   frame(now, target) {
     if (!this.on || this.level === 'low') return;
@@ -69,13 +84,15 @@ export class AutoQuality {
       const gap = now - this.prev;
       if (gap > 1000) { this.reset(0); return; } // 탭을 다녀왔거나 멈춘 적이 있으면 다시
       this.frames++; this.want += (gap / 1000) * target;
+      if (target >= 50 && gap > 70) this.hitches++; // 끊김: 목표가 60일 때 한 장에 70ms 넘게 걸린 프레임 (평균은 괜찮아도 툭툭 끊기는 화면)
     }
     this.prev = now;
     this.start ??= now;
     if (now - this.start < 4000) return;
     const ratio = this.frames / Math.max(1, this.want); // 목표 대비 실제로 그린 비율
     // 목표의 75% 를 못 그리면 느린 구간. 두 번 연속이면 한 단계 내린다 (잠깐 튄 건 넘긴다)
-    this.slow = ratio < 0.75 ? this.slow + 1 : 0;
+    // v1.34: 끊김이 4초에 6번 넘게 있어도 느린 구간으로 본다 (윈도우에서 평균은 괜찮은데 툭툭 끊기는 경우)
+    this.slow = ratio < 0.75 || this.hitches > 6 ? this.slow + 1 : 0;
     this.reset(0);
     if (this.slow >= 2) {
       this.slow = 0;

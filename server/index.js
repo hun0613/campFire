@@ -10,6 +10,7 @@ import {
   TENTS, tentAt, tentLocal, kstDay, EGG, ARENA, BALLOON, balloonState, basketSlot, rideOf, inArena, clampArena, FOODS, FOOD_SHOPS, EXCHANGE,
   PETS, PET_BY_ID, PET_SHOP, petLevel, petInterval, PET_HUNT_SPEED,
   WAND, SPRITES, SPRITE_BY_ID, spritePos, wandPath, GEAR, GEAR_BY_ID, GEAR_SHOPS, gearFront,
+  clampLake, landingOf, LANTERN, ROWBOAT, WISH, cleanDrawing,
 } from '../shared/config.js';
 import * as arena from './arena.js';
 import * as push from './push.js';
@@ -149,7 +150,7 @@ const pitOwnerKey = new Map(); // pitId -> pid (공개되지 않음)
 const sign = (pid, data) => crypto.createHmac('sha256', SAVE_SECRET).update(`${pid}|${data}`).digest('base64url');
 
 function snapshotOf(p) {
-  return { wood: p.wood, stored: p.stored, chops: p.chops, powders: p.powders, quest: p.quest, coins: p.coins, coinDay: p.coinDay, shareDay: p.shareDay, eggDay: p.eggDay || '', resDay: p.resDay || '', resMet: p.resMet || [], food: p.food || null, pets: p.pets || [], petOn: [...(p.petOn || [])], wands: p.wands | 0, gear: p.gear || [], gearOn: p.gearOn || 'hand' };
+  return { wood: p.wood, stored: p.stored, chops: p.chops, powders: p.powders, quest: p.quest, coins: p.coins, coinDay: p.coinDay, shareDay: p.shareDay, eggDay: p.eggDay || '', resDay: p.resDay || '', resMet: p.resMet || [], food: p.food || null, pets: p.pets || [], petOn: [...(p.petOn || [])], wands: p.wands | 0, gear: p.gear || [], gearOn: p.gearOn || 'hand', lanterns: p.lanterns | 0 };
 }
 // 차단용 공개 표식: 기기 식별값(pid)에서 만든 짧은 값. pid 자체는 드러나지 않고, 다시 접속해도 같은 값이라 차단이 이어진다
 const tagOf = (pid) => (pid ? crypto.createHmac('sha256', SAVE_SECRET).update(`tag|${pid}`).digest('base64url').slice(0, 12) : null);
@@ -195,7 +196,8 @@ function validSnapshot(s) {
   // ⚔️ 장비 (v1.29): 산 장비 id 목록 · 든 장비 (맨손은 늘 있다)
   const gear = Array.isArray(s.gear) ? [...new Set(s.gear.filter((id) => GEAR_BY_ID[id] && id !== 'hand'))] : [];
   const gearOn = s.gearOn === 'hand' || gear.includes(s.gearOn) ? s.gearOn : 'hand';
-  return { wood, stored, chops, powders, quest: validQuest(s.quest), coins, coinDay, shareDay, eggDay, resDay, resMet, food, pets, petOn, wands, gear, gearOn };
+  const lanterns = Math.max(0, Math.min(LANTERN.max, s.lanterns | 0)); // 🏮 받아 둔 등불 (v1.34)
+  return { wood, stored, chops, powders, quest: validQuest(s.quest), coins, coinDay, shareDay, eggDay, resDay, resMet, food, pets, petOn, wands, gear, gearOn, lanterns };
 }
 // 루미의 부탁 진행 상태: i 몇 번째 부탁, p 진행 수, done 마쳤는지(루미에게 받으러 가기 전), lap 몇 바퀴째, met 루미를 만난 적 있는지
 function validQuest(q) {
@@ -287,7 +289,7 @@ function sendPets(p) {
 function petChanged(p) { broadcast({ t: 'pet', id: p.id, pet: petPub(p) }); }
 
 function publicPlayer(p) {
-  return { id: p.id, name: p.name, look: p.look, x: p.x, z: p.z, ry: p.ry, anim: p.anim, carry: p.wood, tag: p.tag, ride: p.ride ?? null, rideOff: p.rideOff || null, food: p.food || null, pet: petPub(p) };
+  return { id: p.id, name: p.name, look: p.look, x: p.x, z: p.z, ry: p.ry, anim: p.anim, carry: p.wood, tag: p.tag, ride: p.ride ?? null, rideOff: p.rideOff || null, food: p.food || null, pet: petPub(p), boat: !!p.boat };
 }
 
 // ---------------------------------------------------------------- 🎈 열기구 (캠핑장 ↔ 아레나)
@@ -297,6 +299,7 @@ const riders = Array.from({ length: BALLOON.fleet }, () => Array(BALLOON.cap).fi
 const zoneBounds = (p) => (p.zone === 'arena' ? ARENA.bounds : BOUNDS);
 function clampZone(p) {
   if (p.zone === 'arena') { clampArena(p); return; } // 🕺 무대 · 계단 · 옆 통로까지 (v1.24)
+  if (p.boat) { clampLake(p); return; } // 🛶 캠핑장 호수 위 (v1.34)
   const b = zoneBounds(p);
   p.x = Math.min(b.maxX, Math.max(b.minX, p.x));
   p.z = Math.min(b.maxZ, Math.max(b.minZ, p.z));
@@ -334,6 +337,13 @@ function balloonTick(now) {
     riders[k].forEach((id, i) => { const q = id && players.get(id); if (!q) return; const sl = q.rideOff || basketSlot(i); q.x = b.x + sl.x; q.z = b.z + sl.z; });
   }
 }
+// 🏮 소원 등불: 하늘에 떠 있는 동안(WISH.life)만 메모리에 둔다 (따로 저장하지 않음). 늦게 온 사람도 떠 있는 등불을 본다
+const wishes = [];
+let wishSeq = 1;
+/** 받는 사람(q)에게 보낼 등불: 「나만 읽기」 등불은 쓴 사람만 글씨를 본다 */
+const wishFor = (w, q) => { const see = !w.priv || q?.id === w.by; return { id: w.id, by: w.by, tag: w.tag, x: w.x, z: w.z, ry: w.ry, y0: w.y0 || 0, at: w.at, color: w.color, priv: w.priv, text: see ? w.text : '', draw: see ? w.draw : [] }; };
+const liveWishes = (now) => { while (wishes.length && now - wishes[0].at > WISH.life) wishes.shift(); return wishes; };
+
 /** 지금 이 승강장(zone)에 내려앉아 있는 열기구 (없으면 null) */
 function dockedAt(zone, now) {
   for (let k = 0; k < BALLOON.fleet; k++) { const b = balloonState(now, k); if (b.at === zone) return { k, b }; }
@@ -587,7 +597,7 @@ function handle(ws, ctx, m) {
       wood: saved?.wood ?? 0, stored: saved?.stored ?? 0, chops: saved?.chops ?? 0, powders: saved?.powders ?? [], quest: saved?.quest ?? validQuest(null),
       coins: saved?.coins ?? 0, coinDay: saved?.coinDay ?? '', shareDay: saved?.shareDay ?? '', eggDay: saved?.eggDay ?? '',
       resDay: saved?.resDay ?? '', resMet: saved?.resMet ?? [], food: saved?.food ?? null,
-      pets: saved?.pets ?? [], petOn: onList(saved?.petOn), wands: saved?.wands ?? 0, gear: saved?.gear ?? [], gearOn: saved?.gearOn ?? 'hand',
+      pets: saved?.pets ?? [], petOn: onList(saved?.petOn), wands: saved?.wands ?? 0, gear: saved?.gear ?? [], gearOn: saved?.gearOn ?? 'hand', lanterns: saved?.lanterns ?? 0,
       lastTap: 0, lastCast: 0,
       tag: tagOf(pid), tent: null,
       lastChop: 0, lastChat: 0, joinedAt: Date.now(),
@@ -621,6 +631,7 @@ function handle(ws, ctx, m) {
     sendPets(p);
     send(ws, spritesMsg(Date.now()));
     send(ws, quotaMsg());
+    send(ws, { t: 'wishes', list: liveWishes(Date.now()).map((w) => wishFor(w, p)) });
     broadcast({ t: 'join', player: publicPlayer(p) }, ws);
     broadcast({ t: 'sys', text: `${p.name}님이 캠핑장에 도착했어요 🏕️` });
     return;
@@ -638,6 +649,7 @@ function handle(ws, ctx, m) {
       clampZone(me); // 캠핑장 · 아레나 사이는 열기구로만 오간다
       me.ry = ry;
       me.anim = ['idle', 'walk', 'run'].includes(m.anim) ? m.anim : 'idle';
+      if (me.boat) me.anim = m.anim === 'row' ? 'row' : 'boat'; // 🛶 노 젓기 · 가만히 앉아 있기
       if (m.anim === 'sit' && LOUNGE_SEATS.some((st) => dist(me, st.x, st.z) < 1.0)) me.anim = 'sit'; // 흔들의자 · 벤치
       updateTent(me, ws);
       if ((m.anim === 'sit' || m.anim === 'guitar') && me.tent) { // 텐트 안 의자에 앉기 (보여 주기만). 스피커로 노래를 틀었으면 기타
@@ -1089,6 +1101,53 @@ function handle(ws, ctx, m) {
         clearMusic(pit, 'ended');
         syncRoom(pit);
       }
+      break;
+    }
+    case 'row': { // 🛶 노 젓는 배: 호수 나루터 잔교 옆 배 자리에서 타고(on), 잔교 · 호숫가 데크 가까이에서 내린다 (v1.34)
+      if (me.zone !== 'camp' || me.seat || me.ride != null || me.tent) return;
+      if (m.on) {
+        const sp = ROWBOAT.camp[m.spot | 0];
+        if (me.boat || !sp || dist(me, sp.land.x, sp.land.z) > 3.5) return;
+        me.boat = true; me.x = sp.x; me.z = sp.z; me.ry = sp.ry; me.anim = 'boat';
+        broadcast({ t: 'boat', id: me.id, on: true, x: me.x, z: me.z, ry: me.ry, zone: me.zone });
+      } else {
+        if (!me.boat) return;
+        const L = landingOf(me.x, me.z);
+        if (L.d > ROWBOAT.land + 1.5) { send(ws, { t: 'toast', text: '🛶 나루터 잔교나 호숫가 데크 가까이 가야 내릴 수 있어요' }); return; }
+        me.boat = false; me.x = L.x; me.z = L.z; me.anim = 'idle';
+        broadcast({ t: 'boat', id: me.id, on: false, x: me.x, z: me.z, ry: me.ry, zone: me.zone });
+      }
+      break;
+    }
+    case 'lantern': { // 🏮 호수 나루터의 등불지기에게서 등불 받기 (코인 1개, 손에 3개까지). 글씨 · 그림은 내 기기에만 두었다가 날릴 때 보낸다
+      const K = LANTERN.keeper;
+      if (me.zone !== 'camp' || me.boat || dist(me, K.x, K.z) > LANTERN.range + 1.5) return;
+      if (now - (me.lastBuy || 0) < 400) return;
+      me.lastBuy = now;
+      refreshCoins(me);
+      if ((me.lanterns | 0) >= LANTERN.max) { send(ws, { t: 'lanternFail', text: `등불은 ${LANTERN.max}개까지 들 수 있어요 · 먼저 호수에서 날려 보세요 🏮` }); return; }
+      if (me.coins < LANTERN.price) { send(ws, { t: 'lanternFail', text: `코인이 모자라요 · 등불은 🪙${LANTERN.price}개예요` }); return; }
+      me.coins -= LANTERN.price; me.lanterns = (me.lanterns | 0) + 1;
+      send(ws, { t: 'lanternGot', n: me.lanterns, k: m.k | 0 });
+      send(ws, inv(me));
+      break;
+    }
+    case 'wish': { // 🏮 들고 온 등불 날리기 (호수 위 배에서 · 호숫가 가까이에서). 글씨 · 그림은 나루터에서 적어 둔 것, 40자까지, 거친 말은 가린다
+      if (me.zone !== 'camp' || me.ride != null || me.tent) return;
+      if (!me.boat && !inLake(me.x, me.z, 11)) { send(ws, { t: 'wishFail', text: '🏮 등불은 호숫가나 🛶 배 위에서 날릴 수 있어요' }); return; }
+      if ((me.lanterns | 0) < 1) { send(ws, { t: 'wishFail', text: `등불이 없어요 · 캠핑장 호수 나루터의 등불지기 ${LANTERN.keeper.name}에게 받아 와요 (🪙${LANTERN.price})` }); return; }
+      const raw = String(m.text || '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, WISH.max);
+      const draw = cleanDrawing(m.draw);
+      if (!raw && !draw.length) { send(ws, { t: 'wishFail', text: '등불에 글씨를 적거나 그림을 그려 주세요' }); return; }
+      if (now - (me.lastWish || 0) < WISH.gap) { send(ws, { t: 'wishFail', text: `등불은 ${Math.ceil((WISH.gap - (now - me.lastWish)) / 1000)}초 뒤에 또 날릴 수 있어요` }); return; }
+      me.lastWish = now;
+      me.lanterns -= 1;
+      mod.noteChat(me.tag, `🏮 ${raw}${draw.length ? ` (그림 ${draw.length}획)` : ''}`.trim(), now); // 🚨 신고 근거 (채팅처럼 15분만 메모리에, 그림은 획 수만)
+      const w = { id: wishSeq++, by: me.id, tag: me.tag, x: +me.x.toFixed(2), z: +me.z.toFixed(2), ry: +(Number(m.ry) || me.ry || 0).toFixed(2), y0: me.boat ? 0.5 : 0, at: now, color: Math.max(0, Math.min(WISH.colors.length - 1, m.color | 0)), priv: !!m.priv, text: raw ? mod.clean(raw) : '', draw };
+      liveWishes(now).push(w);
+      if (wishes.length > WISH.keep) wishes.shift();
+      for (const q of players.values()) if (q.ws?.readyState === 1) send(q.ws, { t: 'wish', w: wishFor(w, q) });
+      send(ws, inv(me));
       break;
     }
     case 'rideOn': { // 🎈 열기구 타기: 승강장에 내려앉아 있을 때, 바구니 가까이에서

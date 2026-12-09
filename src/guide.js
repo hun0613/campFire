@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { CFG, TENTS, STUMPS, NPC, KEEPER, WOODYARD, BOUNDS, FENCE, GATES, TRAIL, SPOTS, ZONES, zonePath, lakeRing, POND, STREAM, HILL, trailCurve, GUESTBOOK, BOARD, BALLOON, PET_SHOP, EXCHANGE, GEAR_SHOPS } from '../shared/config.js';
+import { CFG, TENTS, STUMPS, NPC, KEEPER, WOODYARD, BOUNDS, FENCE, GATES, TRAIL, SPOTS, ZONES, zonePath, lakeRing, POND, STREAM, HILL, trailCurve, GUESTBOOK, BOARD, BALLOON, PET_SHOP, EXCHANGE, GEAR_SHOPS, LANTERN, ROWBOAT } from '../shared/config.js';
 
 // 숲길 · 개울 곡선 (지도 · 레이더에서 그린다)
 const TRAIL_PTS = trailCurve(TRAIL.loop, true, 3);
@@ -14,15 +14,15 @@ const ZONE_COLOR = { kochia: 'rgba(225, 95, 80, 0.7)', muhly: 'rgba(232, 140, 18
 // 목적지 안내: 멀리서 보이는 빛기둥 + 표지, 미니맵
 
 const PILLAR_VS = `varying float vY; void main(){ vY = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-const PILLAR_FS = `uniform vec3 uColor; uniform float uTime; uniform float uOn; varying float vY;
+const PILLAR_FS = `uniform vec3 uColor; uniform float uTime; uniform float uOn; uniform float uFade; varying float vY;
 void main(){
   float a = pow(1.0 - vY, 1.6) * (0.35 + 0.65 * uOn) * (0.8 + 0.2 * sin(uTime * 3.0 - vY * 12.0));
-  gl_FragColor = vec4(uColor * (1.0 + 0.4 * uOn), a * 0.28); // 은은하게 (예전 0.55)
+  gl_FragColor = vec4(uColor * (1.0 + 0.4 * uOn), a * 0.28 * uFade); // 은은하게 (예전 0.55), 기둥 안에 들어서면 사라진다
 }`;
 
-function makeBeacon(scene, { x, z, color, icon, title, sub }) {
+function makeBeacon(scene, { x, z, color, icon, title, sub, far = 20 }) {
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(color) }, uTime: { value: 0 }, uOn: { value: 0 } },
+    uniforms: { uColor: { value: new THREE.Color(color) }, uTime: { value: 0 }, uOn: { value: 0 }, uFade: { value: 1 } },
     vertexShader: PILLAR_VS, fragmentShader: PILLAR_FS,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   });
@@ -52,7 +52,7 @@ function makeBeacon(scene, { x, z, color, icon, title, sub }) {
   label.position.set(x, 3.8, z);
   label.userData.ds = 'guide-beacon'; // 디자인 시스템 이름표
   scene.add(label);
-  return { x, z, mat, ring, el, distEl: el.querySelector('.b-dist') };
+  return { x, z, far, mat, pillar, ring, el, distEl: el.querySelector('.b-dist') };
 }
 
 export class Guide {
@@ -61,6 +61,8 @@ export class Guide {
       wood: makeBeacon(scene, { x: WOODYARD.x, z: WOODYARD.z, color: '#ffa040', icon: '🪓', title: '장작 패는 곳', sub: '동쪽 장작 마당 · 통나무 앞에서 E' }),
       npc: makeBeacon(scene, { x: NPC.x + NPC.front.x, z: NPC.z + NPC.front.z, color: '#b38cff', icon: '✨', title: '루미의 가루 공방', sub: '장작 패는 곳 길 건너 · 마법 가루 · 루미의 부탁' }),
       keeper: makeBeacon(scene, { x: KEEPER.x, z: KEEPER.z + 1.6, color: '#8fc46a', icon: '📦', title: '보리의 장작 창고', sub: '장작 패는 곳 북서쪽 · 장작 맡기기 · 찾기' }),
+      // v1.34.1: 나루터는 산책로 동쪽 끝이라 멀리서도(45m) 보이게
+      ferry: makeBeacon(scene, { x: LANTERN.keeper.x, z: LANTERN.keeper.z + 1.2, color: '#ffd27a', icon: '🏮', title: '호수 나루터', sub: '하랑에게 등불을 사서 마음을 적고 🛶 작은 배를 저어 날려요', far: 45 }),
     };
 
     // 미니맵
@@ -84,8 +86,12 @@ export class Guide {
       b.ring.material.opacity = 0.15 + 0.22 * on + Math.sin(this.time * 3) * 0.06 * on;
       b.ring.scale.setScalar(1 + Math.sin(this.time * 2.5) * 0.05 * on);
       b.el.classList.toggle('on', !!on);
-      // 지금 할 일이 아닌 길잡이는 가까울 때(20m 안)만 보인다
-      if (me) b.el.classList.toggle('far', !on && Math.hypot(me.x - b.x, me.z - b.z) > 20);
+      // 지금 할 일이 아닌 길잡이는 가까울 때(보통 20m 안)만 보인다
+      if (me) b.el.classList.toggle('far', !on && Math.hypot(me.x - b.x, me.z - b.z) > b.far);
+      if (me) { // 🔆 빛기둥 바로 곁(5m 안)에서는 기둥이 화면을 덮지 않게 사라진다 (5 → 12m 사이 서서히)
+        const fd = Math.hypot(me.x - b.x, me.z - b.z), fade = Math.min(1, Math.max(0, (fd - 5) / 7));
+        b.mat.uniforms.uFade.value = fade; b.pillar.visible = fade > 0.01;
+      }
       if (me) {
         const d = Math.round(Math.hypot(me.x - b.x, me.z - b.z));
         if (b._d !== d) {
@@ -102,6 +108,16 @@ export class Guide {
     if ((this.seenT = (this.seenT ?? 0) - dt) <= 0) { this.seenT = 0.4; this.seen = this.canvas.getClientRects().length > 0; }
     if (this.seen && (this.mapT = (this.mapT ?? 0) - dt) <= 0) { this.mapT = 0.08; this.#drawMap(me, target, pits, remotes, camYaw); }
     if (document.body.classList.contains('map-auto') && !document.body.classList.contains('map-open')) this.#drawRadar(me, target, pits, remotes, camYaw);
+  }
+
+  /** 지도(캔버스)를 누른 자리에서 가장 가까운 장소 (아이콘 반지름 + 여유 안), 없으면 null */
+  pick(clientX, clientY) {
+    const r = this.canvas.getBoundingClientRect();
+    if (!r.width || !this.hits) return null;
+    const px = ((clientX - r.left) / r.width) * this.cw, py = ((clientY - r.top) / r.height) * this.ch;
+    let best = null, bd = 16;
+    for (const h of this.hits) { const d = Math.hypot(h.px - px, h.py - py); if (d < bd) { bd = d; best = h; } }
+    return best && { id: best.id, kind: best.kind, label: best.label, x: best.x, z: best.z };
   }
 
   // ---------------------------------------------------------------- 원형 레이더 (걸을 때)
@@ -157,7 +173,7 @@ export class Guide {
     }
     // 장소 아이콘
     g.font = '11px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    for (const [x, z, ic] of [[WOODYARD.x, WOODYARD.z, '🪓'], [NPC.x + NPC.front.x, NPC.z + NPC.front.z, '✨'], [KEEPER.x, KEEPER.z, '📦'], [GUESTBOOK.x, GUESTBOOK.z, '📖'], [PET_SHOP.x, PET_SHOP.z, '🐾'], [EXCHANGE.camp.x, EXCHANGE.camp.z, '💱'], [GEAR_SHOPS.camp.x, GEAR_SHOPS.camp.z, '⚔️'], ...SPOTS.map((sp) => [sp.x, sp.z, sp.icon])]) {
+    for (const [x, z, ic] of [[WOODYARD.x, WOODYARD.z, '🪓'], [NPC.x + NPC.front.x, NPC.z + NPC.front.z, '✨'], [KEEPER.x, KEEPER.z, '📦'], [GUESTBOOK.x, GUESTBOOK.z, '📖'], [PET_SHOP.x, PET_SHOP.z, '🐾'], [EXCHANGE.camp.x, EXCHANGE.camp.z, '💱'], [GEAR_SHOPS.camp.x, GEAR_SHOPS.camp.z, '⚔️'], [ROWBOAT.camp[1].land.x, ROWBOAT.camp[1].land.z, '🛶'], ...SPOTS.map((sp) => [sp.x, sp.z, sp.icon])]) {
       const [px, py] = P(x, z); g.fillText(ic, px, py);
     }
     // 다른 사람
@@ -258,7 +274,9 @@ export class Guide {
     // 장소 아이콘
     g.font = '15px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     const pulse = 1 + Math.sin(this.time * 4) * 0.25;
-    const place = (x, z, icon, label, on, color) => {
+    const hits = this.hits = []; // 🧭 v1.34.1: 지도에서 장소를 누르면 그곳까지 길 안내 (pick)
+    const place = (x, z, icon, label, on, color, nav) => {
+      if (nav) hits.push({ px: X(x), py: Z(z), x, z, ...nav });
       if (on) {
         g.strokeStyle = color; g.lineWidth = 2;
         g.beginPath(); g.arc(X(x), Z(z), 11 * pulse, 0, Math.PI * 2); g.stroke();
@@ -271,14 +289,16 @@ export class Guide {
       if (label) { const hw = g.measureText(label).width / 2 + 5; g.fillText(label, Math.min(W - hw, Math.max(hw, X(x))), Z(z) + 18); } // 지도 끝에서 글자가 잘리지 않게
       g.font = '15px sans-serif';
     };
-    place(WOODYARD.x, WOODYARD.z, '🪓', '장작', target?.kind === 'wood', '#ffa040');
-    place(NPC.x + NPC.front.x, NPC.z + NPC.front.z, '✨', '루미', target?.kind === 'npc', '#b38cff');
-    place(KEEPER.x, KEEPER.z, '📦', '', target?.kind === 'keeper', '#8fc46a'); // 장작 아이콘과 가까워 글자는 생략
-    place(GUESTBOOK.x, GUESTBOOK.z, '📖', '방명록', false, '#ffc46b');
+    const is = (id) => target?.id === id;
+    place(WOODYARD.x, WOODYARD.z, '🪓', '장작', target?.kind === 'wood', '#ffa040', { id: 'wood', kind: 'wood', label: '🪓 장작 패는 곳' });
+    place(NPC.x + NPC.front.x, NPC.z + NPC.front.z, '✨', '루미', target?.kind === 'npc', '#b38cff', { id: 'npc', kind: 'npc', label: '✨ 루미' });
+    place(KEEPER.x, KEEPER.z, '📦', '', target?.kind === 'keeper', '#8fc46a', { id: 'keeper', kind: 'keeper', label: '📦 장작 창고' }); // 장작 아이콘과 가까워 글자는 생략
+    place(GUESTBOOK.x, GUESTBOOK.z, '📖', '방명록', is('guestbook'), '#ffc46b', { id: 'guestbook', kind: 'place', label: '📖 방명록' });
     place(BOARD.x, BOARD.z, '📌', '', false, '#ffc46b'); // 방명록과 가까워 글자는 생략
-    place(BALLOON.camp.x, BALLOON.camp.z, '🎈', '아레나', false, '#ff9ad8');
-    place(64.5, 13, '🎪', '부스 마당', false, '#f7b6c8'); // v1.29: 환전소 · 장비 공방 · 펫 분양소
-    for (const sp of SPOTS) place(sp.x, sp.z, sp.icon, sp.u > 3.5 ? '' : sp.name, target?.kind === 'spot' && target.id === sp.id, '#9fd0ff');
+    place(BALLOON.camp.x, BALLOON.camp.z, '🎈', '아레나', is('balloon'), '#ff9ad8', { id: 'balloon', kind: 'place', label: '🎈 열기구 승강장' });
+    place(64.5, 13, '🎪', '부스 마당', is('yard'), '#f7b6c8', { id: 'yard', kind: 'place', label: '🎪 부스 마당' }); // v1.29: 환전소 · 장비 공방 · 펫 분양소
+    for (const sp of SPOTS) place(sp.x, sp.z, sp.icon, sp.u > 3.5 || sp.id === 'bridge' ? '' : sp.name, (target?.kind === 'spot' && target.id === sp.id) || is(sp.id), '#9fd0ff', { id: sp.id, kind: 'place', label: `${sp.icon} ${sp.name}` });
+    place(LANTERN.keeper.x, LANTERN.keeper.z, '🏮', '나루터', target?.kind === 'ferry', '#ffd27a', { id: 'ferry', kind: 'ferry', label: '🏮 호수 나루터 (하랑)', x: LANTERN.keeper.x, z: LANTERN.keeper.z + 1.2 });
     if (target?.kind === 'pit') {
       g.strokeStyle = '#ffc46b'; g.lineWidth = 2;
       g.beginPath(); g.arc(X(target.x), Z(target.z), 7 * pulse, 0, Math.PI * 2); g.stroke();

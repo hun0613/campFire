@@ -34,7 +34,7 @@ export function kstDay(now = Date.now()) {
 // 울타리 안 캠핑장 (텐트 · 광장 · 장작 마당). 울타리는 이 바깥 1m에 선다
 export const FENCE = { minX: -55, maxX: 55, minZ: -35, maxZ: 35 };
 // 걸어 다닐 수 있는 곳: 북쪽 호수 산책로 · 동쪽 부스 마당까지 (v1.30). 남쪽 · 서쪽 바깥은 숲
-export const BOUNDS = { minX: -84, maxX: 80, minZ: -122, maxZ: 48 };
+export const BOUNDS = { minX: -84, maxX: 80, minZ: -136, maxZ: 48 };
 
 // ---------------------------------------------------------------- 🌊 호수 산책로 (v1.30: 울타리를 빙 두르던 숲길 대신 북쪽 호수를 한 바퀴)
 // 울타리 출입구: 북서 · 북동(호수로 바로), 큰길 서쪽 끝(숲 오솔길 → 노을 언덕), 큰길 동쪽 끝(부스 마당). half = 출입구 너비의 절반
@@ -46,7 +46,7 @@ export const GATES = [
   { id: 'ne', x: 46, z: FENCE.minZ - 1, axis: 'x', half: 1.8, inner: [46, FENCE.minZ - 1, -15], icon: '🌊', name: '호수 산책로' },
 ];
 // 호수: 타원을 살짝 일그러뜨린 물가. 물 · 산책로 · 충돌 · 지도가 모두 이 모양을 따른다 (a: 각도, 0 = 동쪽 · π/2 = 남쪽 캠핑장 쪽)
-export const LAKE = { x: -3, z: -79, rx: 44, rz: 19 };
+export const LAKE = { x: -3, z: -91, rx: 46, rz: 31 }; // v1.34: 작은 배로 노 저으며 놀 수 있게 북쪽으로 넓혔다 (남쪽 물가는 그대로)
 const lakeWave = (a) => 1 + 0.05 * Math.sin(2 * a + 0.6) + 0.045 * Math.sin(3 * a - 0.8);
 /** 물가에서 m 만큼 바깥(음수 = 물 쪽)의 점 [x, z] */
 export function lakeShore(a, m = 0) {
@@ -139,6 +139,99 @@ export const SHORE_BENCHES = [1.55, 10.4, 12.2, 20.2].map((u) => {
 });
 // 광장 벤치 4개 (가장자리 반지름 8.6, 가운데를 본다)
 export const PLAZA_BENCHES = [0.25, 0.75, 1.25, 1.75].map((k) => { const a = Math.PI * k, x = Math.cos(a) * 8.6, z = Math.sin(a) * 8.6; return { x, z, ry: Math.atan2(-x, -z) }; });
+// ---------------------------------------------------------------- 🛶 호수 나루터 · 🏮 소원 등불 (v1.34)
+// 넓은 호수 동쪽 물가 「나루터」: 산책로(부스 마당 오솔길이 닿는 곳)에서 호수로 길게 내민 나무 잔교. 기둥마다 옛날 등잔(허리케인 램프)이 걸려 있다.
+// 잔교 들머리에서 등불지기 하랑에게 등불을 사서 글씨 · 그림을 적고 → 잔교 옆에 묶인 🛶 작은 배를 타고 호수 어디로든 저어 가 → 원하는 곳에서 날린다 (다른 곳으로 옮겨 가지 않는다)
+export const FERRY_PIER = (() => {
+  const [px, pz] = curveAt(LOOP, 0.95), ang = Math.atan2(LAKE.z + 3 - pz, LAKE.x + 16 - px), len = 18;
+  const x0 = px + Math.cos(ang) * 1.4, z0 = pz + Math.sin(ang) * 1.4;
+  return { x: x0 + (Math.cos(ang) * len) / 2, z: z0 + (Math.sin(ang) * len) / 2, ang, len, w: 2.8, h: 0.34, x0, z0 };
+})();
+// 🛶 노 젓는 배: 빠르기 · 대는 자리 (camp = 나루터 잔교 남쪽 옆에 나란히 세 척, 사람마다 자기 배를 탄다)
+export const ROWBOAT = { speed: 5.2, fast: 7.6, turn: 1.9, land: 4.5, camp: [] }; // 앞으로 m/s (꾹 밀면 빠르게) · 도는 빠르기 · 물가에서 내릴 수 있는 거리
+/** 지금 서 있는 자리의 구역 (열기구를 탄 사람은 그 자리 그대로) */
+export const zoneAt = (x, z) => (inArena(x, z) ? 'arena' : 'camp');
+/** 잔교 위 가장 가까운 자리 [x, z] (양옆 가장자리에서 m 만큼 안쪽) */
+const pierProj = (P, x, z, m = 0.4) => {
+  const c = Math.cos(P.ang), s = Math.sin(P.ang), dx = x - P.x, dz = z - P.z;
+  const a = Math.max(-P.len / 2, Math.min(P.len / 2, dx * c + dz * s)), b = Math.max(-(P.w / 2 - m), Math.min(P.w / 2 - m, -dx * s + dz * c));
+  return [P.x + a * c - b * s, P.z + a * s + b * c];
+};
+/** 배에서 내릴 자리 (나루터 잔교 · 호숫가 데크 중 가장 가까운 곳) · 거리 */
+export function landingOf(x, z) {
+  let best = null;
+  for (const P of [FERRY_PIER, LAKE_DECK]) { const [qx, qz] = pierProj(P, x, z), d = Math.hypot(qx - x, qz - z); if (!best || d < best.d) best = { x: qx, z: qz, d }; }
+  return best;
+}
+/** 🛶 호수 위 배: 물가에서 2m 안쪽, 잔교 · 데크는 비켜 간다. frozen(얼어붙은 날)이면 얼음이 깨진 뱃길 · 가운데 둥근 물로만 */
+export function clampLake(p, frozen = false) {
+  if (!inLake(p.x, p.z, -2.2)) { // 물가 쪽으로 넘으면 호수 가운데 쪽으로 당긴다
+    let lo = 0, hi = 1; const dx = p.x - LAKE.x, dz = p.z - LAKE.z;
+    for (let i = 0; i < 14; i++) { const m = (lo + hi) / 2; if (inLake(LAKE.x + dx * m, LAKE.z + dz * m, -2.2)) lo = m; else hi = m; }
+    p.x = LAKE.x + dx * lo; p.z = LAKE.z + dz * lo;
+  }
+  for (const P of [FERRY_PIER, LAKE_DECK]) { // 잔교 · 데크 옆으로 비켜 간다
+    const c = Math.cos(P.ang), s = Math.sin(P.ang), dx = p.x - P.x, dz = p.z - P.z, a = dx * c + dz * s, b = -dx * s + dz * c, m = P.w / 2 + 1.1;
+    if (Math.abs(a) < P.len / 2 + 1.1 && Math.abs(b) < m) { const nb = Math.sign(b || 1) * m; p.x = P.x + a * c - nb * s; p.z = P.z + a * s + nb * c; }
+  }
+  { const dx = p.x - LAKE.x, dz = p.z - LAKE.z, d = Math.hypot(dx, dz), R = 3.6; if (d < R) { const k = R / (d || 1); p.x = LAKE.x + (d ? dx : 1) * k; p.z = LAKE.z + (d ? dz : 0) * k; } } // ⛲ 호수 가운데 분수 수반
+  if (frozen) {
+    const O = LAKE_POOL, dO = Math.hypot(p.x - O.x, p.z - O.z), wO = O.r - 1.6;
+    if (dO <= wO) return;
+    const L = LAKE_LANE, ex = L.bx - L.ax, ez = L.bz - L.az, t = Math.max(0, Math.min(1, ((p.x - L.ax) * ex + (p.z - L.az) * ez) / (ex * ex + ez * ez)));
+    const cx = L.ax + ex * t, cz = L.az + ez * t, d = Math.hypot(p.x - cx, p.z - cz), w = L.w - 1.2;
+    if (d <= w) return;
+    if (d - w < dO - wO) { p.x = cx + ((p.x - cx) / d) * w; p.z = cz + ((p.z - cz) / d) * w; } // 더 가까운 쪽 물로
+    else { p.x = O.x + ((p.x - O.x) / dO) * wO; p.z = O.z + ((p.z - O.z) / dO) * wO; }
+  }
+}
+const PD = (() => { const P = FERRY_PIER, c = Math.cos(P.ang), s = Math.sin(P.ang); return { c, s, at: (a, b) => [P.x + a * c - b * s, P.z + a * s + b * c] }; })(); // 잔교 기준 자리 (a: 물 쪽으로, b: 북쪽 옆으로)
+// 등불지기 하랑: 나루터 잔교 들머리 북쪽 물가 (산책로에서 잔교로 들어서면 바로 옆)
+export const LANTERN = (() => {
+  const [x, z] = PD.at(-FERRY_PIER.len / 2 - 1.5, 2.2), [sx, sz] = PD.at(-FERRY_PIER.len / 2 - 1.5, 3.3);
+  return { price: 1, max: 3, range: 3.2, keeper: { x: +x.toFixed(2), z: +z.toFixed(2), ry: Math.atan2(PD.s, -PD.c) - 0.5, name: '하랑' }, stall: { x: +sx.toFixed(2), z: +sz.toFixed(2) } };
+})();
+// 작은 배 세 척: 잔교 남쪽 옆에 나란히 (뱃머리는 호수 쪽). land: 잔교 위 타는 자리
+for (const a of [FERRY_PIER.len / 2 - 2.2, FERRY_PIER.len / 2 - 6.4, FERRY_PIER.len / 2 - 10.6]) {
+  const [x, z] = PD.at(a, -2.6), [lx, lz] = PD.at(a, -0.7);
+  ROWBOAT.camp.push({ x: +x.toFixed(2), z: +z.toFixed(2), ry: Math.atan2(PD.c, PD.s), land: { x: +lx.toFixed(2), z: +lz.toFixed(2) } });
+}
+// 등잔 기둥 (잔교 북쪽 가장자리 · 배 반대쪽, ㄱ자 기둥 팔 끝에 매단 옛날 등잔): 잔교 기준 a (물 쪽으로). 물에 길게 비친다 (trail.js 물 셰이더 · 조명 자리)
+export const PIER_LAMPS = [-7.6, -2.6, 2.4, 7.4].map((a) => { const [x, z] = PD.at(a, FERRY_PIER.w / 2 + 0.75); return { a, x: +x.toFixed(2), z: +z.toFixed(2), y: 2.5 }; }); // 등잔이 매달린 자리 (기둥은 잔교 가장자리, 팔이 물 쪽으로 0.6m)
+// ❄️ 얼어붙은 날에도 얼음이 깨져 있는 물: 잔교 끝 → 호수 가운데 둥근 물 (배는 이 안으로만)
+export const LAKE_POOL = { x: LAKE.x + 6, z: LAKE.z - 3, r: 15 };
+{ const [ax, az] = PD.at(FERRY_PIER.len / 2 - 12, 0); var LANE0 = { ax, az, bx: LAKE_POOL.x, bz: LAKE_POOL.z, w: 4.2 }; }
+export const LAKE_LANE = LANE0;
+// 🏮 소원 등불: 글씨는 40자까지, 한 사람이 12초에 하나. 하늘로 올라가 약 2분 반 뒤 사라진다 (서버도 그동안만 기억한다, 따로 저장하지 않음)
+export const WISH = { max: 40, gap: 6000, life: 150000, keep: 60, colors: ['#ffd9a0', '#ffc2c8', '#cfe3ff', '#e2f2c4'],
+  // ✏️ 그림 (v1.34): 등불 종이(가로 256 × 세로 176 칸)에 손가락 · 마우스로 그린 선. 획마다 [먹 번호, 굵기, x0, y0, x1, y1, …]
+  draw: { w: 256, h: 176, strokes: 80, points: 1400 }, inks: ['#3a2416', '#c43c2c', '#2f5aa8', '#3d8a4a', '#c8901e'], widths: [2, 4, 7] };
+/** 그림 데이터 다듬기 (서버 · 화면 같이 씀): 모양이 틀리면 버리고, 칸 밖 · 너무 많은 점은 자른다 */
+export function cleanDrawing(raw) {
+  if (!Array.isArray(raw)) return [];
+  const D = WISH.draw, out = []; let pts = 0;
+  for (const st of raw.slice(0, D.strokes)) {
+    if (!Array.isArray(st) || st.length < 4) continue;
+    const ink = Math.max(0, Math.min(WISH.inks.length - 1, st[0] | 0)), wd = Math.max(0, Math.min(WISH.widths.length - 1, st[1] | 0));
+    const xy = [];
+    for (let i = 2; i + 1 < st.length && pts < D.points; i += 2, pts++) xy.push(Math.max(0, Math.min(D.w, Math.round(+st[i] || 0))), Math.max(0, Math.min(D.h, Math.round(+st[i + 1] || 0))));
+    if (xy.length >= 2) out.push([ink, wd, ...xy]);
+    if (pts >= D.points) break;
+  }
+  return out;
+}
+/** 등불이 날아오르는 자리: 날린 곳(x, z, ry: 바라보던 방향)에서 t ms 뒤 (손에 들고 있다가 → 천천히 떠올라 바람 따라 물 위로) */
+export function wishPos(w, t, seed = 0) {
+  const hold = 2200, s = Math.max(0, t - hold) / 1000, fx = Math.sin(w.ry), fz = Math.cos(w.ry);
+  const rise = s * (0.42 + 0.004 * s), drift = s * 0.16 + s * s * 0.0009;
+  const sw = Math.sin(s * 0.7 + seed) * Math.min(1, s * 0.25) * 0.8;
+  return {
+    x: w.x + fx * (0.7 + drift) + Math.cos(seed * 1.7) * drift * 0.5 + fz * sw,
+    y: 1.45 + (w.y0 || 0) + Math.min(1, t / hold) * 0.35 + rise,
+    z: w.z + fz * (0.7 + drift) + Math.sin(seed * 1.7) * drift * 0.5 - fx * sw,
+    lift: t >= hold,
+  };
+}
 // 앉아서 쉬는 자리 (모닥불 · 텐트 소파 말고). kind: hill(노을 지는 언덕 벤치, 지평선을 본다) | bench. 앉으면 늘 1인칭
 const benchSeats = (b, id, offs = [-0.5, 0.5], kind = 'bench') => offs.map((o, i) => ({ id: `${id}-${i}`, kind, ...benchSide(b, o), ry: b.ry }));
 export const LOUNGE_SEATS = [
@@ -148,7 +241,7 @@ export const LOUNGE_SEATS = [
   ...PLAZA_BENCHES.flatMap((b, i) => benchSeats(b, `plaza${i}`)),
 ];
 // 호수 북쪽 숲 너머 풍차 (노을 하늘에 실루엣으로)
-export const WINDMILL = { x: -22, z: -146 };
+export const WINDMILL = { x: -22, z: -160 };
 // 호수에서 흘러나온 개울이 다리 밑을 지나 작은 연못으로
 export const POND = { x: 61.5, z: -80, r: 3.4 };
 export const STREAM = [lakeShore(0, -2.5), on(0), [on(0)[0] + 5, on(0)[1] - 0.6], [POND.x - 2.4, POND.z + 0.3]];
@@ -572,32 +665,32 @@ export const SPRITES = [
   { id: 'f24', zone: 'camp', x: -5.6, z: -21.4, r: 1.5 },
   { id: 'f25', zone: 'camp', x: -51.8, z: 17.1, r: 2.1 },
   // 🌊 호수 산책로 26마리 · 숲 오솔길 8마리
-  { id: 't0', zone: 'camp', x: -31.6, z: -59.5, r: 2.2 },
-  { id: 't1', zone: 'camp', x: -48, z: -93.9, r: 1.6 },
-  { id: 't2', zone: 'camp', x: 15.9, z: -53.8, r: 2.1 },
-  { id: 't3', zone: 'camp', x: -3, z: -101.3, r: 2 },
-  { id: 't4', zone: 'camp', x: 43, z: -87.5, r: 1.9 },
-  { id: 't5', zone: 'camp', x: -9.6, z: -56.4, r: 1.8 },
-  { id: 't6', zone: 'camp', x: -47.6, z: -64.5, r: 1.8 },
-  { id: 't7', zone: 'camp', x: 48.9, z: -67.6, r: 1.5 },
-  { id: 't8', zone: 'camp', x: 33.2, z: -58.8, r: 2.2 },
-  { id: 't9', zone: 'camp', x: -56.7, z: -78.8, r: 1.9 },
-  { id: 't10', zone: 'camp', x: 1.3, z: -53.9, r: 2 },
-  { id: 't11', zone: 'camp', x: -14.8, z: -102.6, r: 1.8 },
-  { id: 't12', zone: 'camp', x: -33.4, z: -98.3, r: 1.6 },
-  { id: 't13', zone: 'camp', x: 30.9, z: -96, r: 1.7 },
-  { id: 't14', zone: 'camp', x: 8.3, z: -103.6, r: 1.8 },
-  { id: 't15', zone: 'camp', x: 50.2, z: -77.3, r: 1.8 },
-  { id: 't16', zone: 'camp', x: 21.4, z: -101.9, r: 1.6 },
-  { id: 't17', zone: 'camp', x: -21.6, z: -55.7, r: 2 },
-  { id: 't18', zone: 'camp', x: -25.2, z: -103.6, r: 1.8 },
-  { id: 't19', zone: 'camp', x: 22.6, z: -57.7, r: 1.7 },
-  { id: 't20', zone: 'camp', x: -54.8, z: -87.9, r: 1.8 },
-  { id: 't21', zone: 'camp', x: -54.8, z: -69.7, r: 2 },
-  { id: 't22', zone: 'camp', x: -39.8, z: -60.7, r: 1.6 },
-  { id: 't23', zone: 'camp', x: 40.9, z: -62.2, r: 1.8 },
-  { id: 't24', zone: 'camp', x: -39, z: -94.2, r: 1.7 },
-  { id: 't25', zone: 'camp', x: 6.4, z: -53.8, r: 2.2 },
+  { id: 't0', zone: 'camp', x: -28.2, z: -58.9, r: 2.2 },
+  { id: 't1', zone: 'camp', x: -45.9, z: -118.3, r: 1.6 },
+  { id: 't2', zone: 'camp', x: 11.8, z: -52.6, r: 2.1 },
+  { id: 't3', zone: 'camp', x: -3, z: -125.3, r: 2 },
+  { id: 't4', zone: 'camp', x: 43.4, z: -107.1, r: 1.9 },
+  { id: 't5', zone: 'camp', x: -9.3, z: -57.3, r: 1.8 },
+  { id: 't6', zone: 'camp', x: -44.6, z: -63.6, r: 1.8 },
+  { id: 't7', zone: 'camp', x: 49.8, z: -71, r: 1.5 },
+  { id: 't8', zone: 'camp', x: 30.4, z: -57, r: 2.2 },
+  { id: 't9', zone: 'camp', x: -58.8, z: -90.7, r: 1.9 },
+  { id: 't10', zone: 'camp', x: -0.4, z: -54.4, r: 2 },
+  { id: 't11', zone: 'camp', x: -13.6, z: -126.8, r: 1.8 },
+  { id: 't12', zone: 'camp', x: -31.5, z: -122.8, r: 1.6 },
+  { id: 't13', zone: 'camp', x: 29.9, z: -119.4, r: 1.7 },
+  { id: 't14', zone: 'camp', x: 6.9, z: -127.9, r: 1.8 },
+  { id: 't15', zone: 'camp', x: 52.1, z: -90.1, r: 1.8 },
+  { id: 't16', zone: 'camp', x: 19, z: -126.8, r: 1.6 },
+  { id: 't17', zone: 'camp', x: -18.7, z: -55.7, r: 2 },
+  { id: 't18', zone: 'camp', x: -22.2, z: -128.8, r: 1.8 },
+  { id: 't19', zone: 'camp', x: 20.3, z: -56.6, r: 1.7 },
+  { id: 't20', zone: 'camp', x: -54.8, z: -108.8, r: 1.8 },
+  { id: 't21', zone: 'camp', x: -54.3, z: -72, r: 2 },
+  { id: 't22', zone: 'camp', x: -35.4, z: -59, r: 1.6 },
+  { id: 't23', zone: 'camp', x: 39.6, z: -61.7, r: 1.8 },
+  { id: 't24', zone: 'camp', x: -38.4, z: -116.9, r: 1.7 },
+  { id: 't25', zone: 'camp', x: 3.8, z: -53.8, r: 2.2 },
   { id: 't26', zone: 'camp', x: 70, z: -15.7, r: 1.7 },
   { id: 't27', zone: 'camp', x: -63.6, z: -34.4, r: 1.9 },
   { id: 't28', zone: 'camp', x: -66.9, z: -22.3, r: 2.1 },

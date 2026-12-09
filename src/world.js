@@ -382,11 +382,15 @@ export function buildWorld(scene, { lowSpec = false } = {}) {
   const bunting = ['#ff7a6b', '#ffd36b', '#7fd3a8', '#7fb6ff', '#d59bff'];
 
   const tents = new Map(); // id -> 텐트 안에 들어갔을 때 숨기거나 흐리게 할 부분
+  // ⚡ v1.34: 텐트 12동을 한 무리로 묶어, 움직이지 않는 부품(창틀 · 문 자락 · 랜턴 · 화분 · 쿨러 …)을 텐트끼리도 재질별로 합친다 (텐트마다 따로 그리던 것을 한 번에)
+  const tentsAll = new THREE.Group();
+  scene.add(tentsAll);
+  const tentSkip = [];
   for (const t of TENTS) {
     const g = new THREE.Group();
     g.position.set(t.x, 0, t.z);
     g.rotation.y = t.facing;
-    scene.add(g);
+    tentsAll.add(g);
 
     const deck = new THREE.Mesh(deckGeo, deckMat);
     deck.position.set(0, 0.075, DZ);
@@ -429,6 +433,14 @@ export function buildWorld(scene, { lowSpec = false } = {}) {
       const mh = new THREE.Mesh(new THREE.BoxGeometry(WIN_W, 0.04, 0.08), winFrameMat); mh.position.y = (WIN_Y0 + WIN_Y1) / 2;
       w.add(gl, top, bot, l, r, mu, mh);
       g.add(w);
+    }
+    { // ⚡ 창문 유리 6장을 한 장으로 (텐트 안에 들어가면 유리 재질만 바꾸므로 한 덩어리여도 같다)
+      g.updateMatrixWorld(true);
+      const inv = g.matrixWorld.clone().invert();
+      const one = new THREE.Mesh(mergeGeometries(glass.map((gl) => winGlassGeo.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, gl.matrixWorld)))), glassMat);
+      for (const gl of glass) gl.removeFromParent();
+      g.add(one);
+      glass.length = 0; glass.push(one);
     }
     updaters.push((time) => { flag.rotation.y = Math.sin(time * 2 + t.x) * 0.3; });
 
@@ -479,9 +491,10 @@ export function buildWorld(scene, { lowSpec = false } = {}) {
     g.add(cooler);
 
     colliders.push({ x: t.x, z: t.z, r: TR + 0.25, tent: t }); // 텐트 벽: 문으로는 드나들 수 있게 main.js 에서 따로 처리
-    bakeStatic(g, [deck, wall, roof, tip, flag, door, spill, glass]);
+    tentSkip.push(deck, wall, roof, flag, spill, ...glass); // 문 · 꼭대기는 늘 같은 모습이라 함께 합친다
     tents.set(t.id, { wall, roof, tip, flag, door, spill, glass, glassMat, group: g });
   }
+  bakeStatic(tentsAll, tentSkip);
 
   // ---------- 장작 패는 곳
   T.set('woodyard');
@@ -534,23 +547,28 @@ export function buildWorld(scene, { lowSpec = false } = {}) {
     T.set('flower-pot');
     const potMat = toon('#9b6a43'), soil = toon('#4a3324');
     const flowerCols = ['#ff8fb1', '#ffd36b', '#b8a2ff', '#ffffff', '#ff9f6b'];
+    // ⚡ v1.34: 꽃 재질은 (색, 빛 색) 짝마다 하나씩 나눠 쓰고, 화분 셋을 한 덩어리로 합친다 (48번 → 몇 번)
+    const flMats = new Map(), flMat = (c, e) => { const k = c + e; if (!flMats.has(k)) flMats.set(k, toon(c, { emissive: new THREE.Color(e), emissiveIntensity: 0.15 })); return flMats.get(k); };
+    const pots = new THREE.Group();
+    scene.add(pots);
     for (const [px, pz] of [[-5.9, 4.2], [5.9, 4.2], [0, 4.4]]) {
       const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.45, 0.5, 10), potMat);
       pot.position.set(px, 0.25, pz);
       const dirt = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.04, 10), soil);
       dirt.position.set(px, 0.5, pz);
-      scene.add(pot, dirt);
+      pots.add(pot, dirt);
       for (let i = 0; i < 7; i++) {
         const ang = i * 0.9 + px, rr = i === 0 ? 0 : 0.3;
-        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), toon(flowerCols[(i + Math.abs(Math.round(px))) % flowerCols.length], { emissive: new THREE.Color(flowerCols[i % flowerCols.length]), emissiveIntensity: 0.15 }));
+        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), flMat(flowerCols[(i + Math.abs(Math.round(px))) % flowerCols.length], flowerCols[i % flowerCols.length]));
         fl.position.set(px + Math.cos(ang) * rr, 0.66 + (i % 3) * 0.05, pz + Math.sin(ang) * rr);
         const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.22, 5), toon('#4f8f4a'));
         leaf.position.set(fl.position.x, 0.56, fl.position.z);
-        scene.add(fl, leaf);
+        pots.add(fl, leaf);
       }
       pot.castShadow = true;
       addCol(px, pz, 0.6);
     }
+    bakeStatic(pots);
   }
 
   // ---------- 이정표 · 간판 (v1.22.2): 원목 화살표 이정표 + 광장 입구의 매달린 검은 간판

@@ -8,7 +8,7 @@ import { fingerpost } from './signs.js';
 import { RESIDENTS } from '../shared/residents.js';
 import { create as createBench } from './elements/molecules/bench.js';
 import { tag } from './ds/tag.js';
-import { TRAIL, GATES, SPOTS, ZONES, LAKE, POND, STREAM, HILL, BOUNDS, FENCE, HILL_BENCH, HILL_CAT, LAKE_BENCH, LAKE_DECK, SHORE_BENCHES, SUNSET, WINDMILL, lakeShore, lakeRing, inLake, hillHeight, trailCurve, zonePath, inYard } from '../shared/config.js';
+import { TRAIL, GATES, SPOTS, ZONES, LAKE, POND, STREAM, HILL, BOUNDS, FENCE, HILL_BENCH, HILL_CAT, LAKE_BENCH, LAKE_DECK, SHORE_BENCHES, SUNSET, WINDMILL, FERRY_PIER, ROWBOAT, PIER_LAMPS, LAKE_LANE, LAKE_POOL, lakeShore, lakeRing, inLake, hillHeight, trailCurve, zonePath, inYard, curveAt } from '../shared/config.js';
 
 const tmpM = new THREE.Matrix4(), tmpP = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler(), tmpS = new THREE.Vector3();
 function instanced(geo, mat, list, { cast = false } = {}) {
@@ -208,15 +208,20 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
   // 밤 정원 연못 느낌: 짙은 남색 물 위에 별빛 같은 반짝임, 잉어 · 분수 둘레로 퍼지는 가는 물결 고리, 물가 석등 불빛이 보는 쪽으로 길게 비친다
   const LANTERNS = [
     ...[2.45, -0.75].map((a) => [POND.x + Math.cos(a) * (POND.r + 1.0), POND.z + Math.sin(a) * (POND.r + 1.0)]),
-    ...lakeRing(lowSpec ? 5 : 9, 1.3).filter(([x, z]) => Math.hypot(x - LAKE_DECK.x0, z - LAKE_DECK.z0) > 6 && Math.hypot(x - LAKE.x - LAKE.rx, z - LAKE.z) > 7),
+    ...lakeRing(lowSpec ? 5 : 9, 1.3).filter(([x, z]) => Math.hypot(x - LAKE_DECK.x0, z - LAKE_DECK.z0) > 6 && Math.hypot(x - LAKE.x - LAKE.rx, z - LAKE.z) > 7 && !inRot(x, z, { ...FERRY_PIER, len: FERRY_PIER.len + 6, w: FERRY_PIER.w + 6 })),
   ];
-  const nearDeckPt = (x, z, m) => { const c = Math.cos(LAKE_DECK.ang), n = Math.sin(LAKE_DECK.ang), dx = x - LAKE_DECK.x, dz = z - LAKE_DECK.z; return Math.abs(dx * c + dz * n) < LAKE_DECK.len / 2 + m && Math.abs(dz * c - dx * n) < LAKE_DECK.w / 2 + m; };
+  // 데크 · ⛵ 나루터 잔교 · 배 대는 자리 둘레 (갈대 · 연잎 · 바위를 비운다)
+  const nearDeckPt = (x, z, m) => [LAKE_DECK, FERRY_PIER].some((d) => inRot(x, z, { ...d, len: d.len + m * 2, w: d.w + m * 2 })) || ROWBOAT.camp.some((b) => Math.hypot(x - b.x, z - b.z) < 2.4 + m); // 잔교 · 데크 · 묶인 배 둘레
   const RIPN = 10; // 물결 고리 자리 (잉어 · 분수)
+  // 물에 비치는 불빛 (x, 높이, z, 세기): 물가 석등 + 🏮 나루터 등잔. v1.34: 물결 기울기로 반사를 계산해 보는 쪽으로 자연스럽게 일렁인다 (예전엔 카메라 쪽으로 그은 줄이라 움직이면 휙휙 돌았다)
+  const REFL = [...LANTERNS.map(([x, z]) => new THREE.Vector4(x, 0.9, z, 0.8)), ...PIER_LAMPS.map((l) => new THREE.Vector4(l.x, l.y - 0.1, l.z, 1.5))];
   const waterU = {
     uTime: { value: 0 }, uDeep: { value: new THREE.Color('#0b1a36') }, uLight: { value: new THREE.Color('#2a5a94') },
     uGlow: { value: new THREE.Color('#ffc77a') }, uFrozen: { value: 0 }, uRain: { value: 0 }, uSkyK: { value: 1 }, uSun: { value: new THREE.Vector2(SUNSET.x, SUNSET.z) },
     uRip: { value: Array.from({ length: RIPN }, () => new THREE.Vector3(9999, 9999, 0)) },
-    uLant: { value: LANTERNS.map(([x, z]) => new THREE.Vector2(x, z)) },
+    uLant: { value: REFL },
+    uLane: { value: new THREE.Vector4(LAKE_LANE.ax, LAKE_LANE.az, LAKE_LANE.bx, LAKE_LANE.bz) }, uLaneW: { value: LAKE_LANE.w }, // ❄️ 얼어붙은 날에도 나루터 → 호수 가운데 둥근 물까지 얼음이 깨져 있다 (작은 배)
+    uPool: { value: new THREE.Vector3(LAKE_POOL.x, LAKE_POOL.z, LAKE_POOL.r) },
   };
   const waterMat = new THREE.ShaderMaterial({
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, waterU]),
@@ -226,8 +231,8 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
       void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
       #include <fog_vertex>
       }`,
-    fragmentShader: `uniform float uTime; uniform vec3 uDeep; uniform vec3 uLight; uniform vec3 uGlow; uniform float uFrozen; uniform float uRain; uniform float uSkyK; uniform vec2 uSun;
-      uniform vec3 uRip[${RIPN}]; uniform vec2 uLant[${LANTERNS.length}]; varying vec3 vW;
+    fragmentShader: `uniform float uTime; uniform vec3 uDeep; uniform vec3 uLight; uniform vec3 uGlow; uniform float uFrozen; uniform float uLaneW; uniform float uRain; uniform float uSkyK; uniform vec2 uSun;
+      uniform vec3 uRip[${RIPN}]; uniform vec4 uLant[${REFL.length}]; uniform vec4 uLane; uniform vec3 uPool; varying vec3 vW;
       #include <fog_pars_fragment>
       float hash(vec2 c) { return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453); }
       float wv(vec2 p, float t) { return sin(p.x * 1.3 + t * 1.1) * 0.5 + sin(p.y * 1.7 - t * 0.9) * 0.5 + sin((p.x + p.y) * 2.3 + t * 1.7) * 0.35; }
@@ -238,6 +243,15 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
         float t = uTime * (1.0 - uFrozen * 0.92);
         float w = wv(p * 0.7, t) + 0.5 * wv(p * 1.9 + 7.0, t * 1.3);
         vec3 col = mix(uDeep, uLight, clamp(w * 0.12 + 0.28, 0.0, 1.0));
+        // 물결 기울기 → 수면의 방향 (잔물결 + 비 오면 더 거칠게, 얼면 잔잔하게)
+        float e = 0.12, ca = (0.05 + uRain * 0.04) * (1.0 - uFrozen * 0.85);
+        float wx = wv((p + vec2(e, 0.0)) * 0.7, t) + 0.5 * wv((p + vec2(e, 0.0)) * 1.9 + 7.0, t * 1.3);
+        float wz = wv((p + vec2(0.0, e)) * 0.7, t) + 0.5 * wv((p + vec2(0.0, e)) * 1.9 + 7.0, t * 1.3);
+        float fx = sin(p.x * 8.3 + p.y * 3.1 + t * 2.6) + sin(p.x * -4.7 + p.y * 9.2 - t * 2.1); // 아주 잔물결 (빛이 조각조각 부서지게)
+        float fz = sin(p.y * 8.9 - p.x * 2.7 + t * 2.3) + sin(p.y * -3.9 + p.x * 7.3 + t * 1.9);
+        vec3 nrm = normalize(vec3(-(wx - w) / e * ca - fx * 0.045, 1.0, -(wz - w) / e * ca - fz * 0.045));
+        vec3 vd = normalize(vW - cameraPosition), R = reflect(vd, nrm);
+        float fres = pow(1.0 - max(dot(-vd, nrm), 0.0), 4.0);
         // 별빛 같은 작은 반짝임 (동그란 점, 깜빡깜빡)
         vec2 g = p * 4.0, c = floor(g), f = fract(g) - 0.5;
         float rn = hash(c), rn2 = hash(c + 3.7);
@@ -246,7 +260,7 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
         // 물결 고리: 잉어가 지나간 자리 · 분수 둘레 (하늘색 가는 선)
         float rl = 0.0;
         for (int i = 0; i < ${RIPN}; i++) { vec3 r = uRip[i]; float d = distance(p, r.xy); if (d < 9.0) rl += rings(d, r.z > 1.5 ? 1.5 : 3.2, r.z > 1.5 ? 0.8 : 0.6, r.z > 1.5 ? 0.75 : 1.3) * min(r.z, 1.0); }
-        col += rl * vec3(0.45, 0.8, 1.0) * 0.42;
+        col += rl * vec3(0.45, 0.8, 1.0) * 0.2 * (1.0 - uFrozen); // 얼어붙은 날엔 분수 · 물고기 물결도 없다 (v1.34: 은은하게)
         // 🌧 비 오는 날: 수면 곳곳에 빗방울이 떨어져 작은 고리가 퍼진다 (칸마다 하나씩, 시간 엇갈리게)
         if (uRain > 0.01) {
           vec2 gp = p * 1.7, rc = floor(gp); float rr = 0.0;
@@ -258,20 +272,24 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
           }
           col += rr * uRain * vec3(0.6, 0.8, 1.0) * 0.45;
         }
-        // 석등 불빛이 보는 쪽으로 길게 비친다 (끊어진 빛 조각)
-        for (int i = 0; i < ${LANTERNS.length}; i++) {
-          vec2 L = uLant[i], q = p - L, dir = normalize(cameraPosition.xz - L + 1e-4);
-          float along = dot(q, dir), perp = length(q - along * dir);
-          float streak = exp(-perp * perp * 22.0) * exp(-max(along, 0.0) * 0.28) * step(0.0, along) * (0.55 + 0.45 * sin(along * 7.0 - uTime * 2.2 + perp * 18.0));
-          col += (streak * 0.9 + exp(-length(q) * 1.6) * 0.35) * vec3(1.0, 0.72, 0.38);
+        // 먼 물은 밤하늘을 비춰 살짝 밝다 (가까이 내려다보면 짙은 물빛)
+        col = mix(col, vec3(0.1, 0.16, 0.3), fres * 0.6);
+        vec3 refl = vec3(0.0);
+        // 🏮 불빛 반사: 수면 방향으로 본 반사 방향이 불빛을 향할수록 밝다 → 물결 따라 세로로 길게 일렁이는 빛 기둥 (석등 · 나루터 등잔)
+        for (int i = 0; i < ${REFL.length}; i++) {
+          vec4 L = uLant[i]; vec3 Ld = L.xyz - vW; float dl = length(Ld);
+          if (dl > 70.0) continue;
+          float sp = max(dot(R, Ld / dl), 0.0);
+          float glint = pow(sp, 260.0) * 1.1 + pow(sp, 40.0) * 0.06;
+          refl += (glint * L.w / (1.0 + dl * 0.08) + exp(-length(p - L.xz) * 1.5) * 0.16 * L.w) * vec3(1.0, 0.58, 0.24);
         }
-        // 🌅 노을 쪽을 보면 물이 분홍 · 주황으로 물들고, 🌕 반대쪽을 보면 달빛 길이 반짝인다 (보는 방향으로 — 물 어디서든)
+        col += min(refl, vec3(0.95, 0.55, 0.24)); // 아무리 겹쳐도 하얗게 타지 않게 (주황빛까지만)
+        // 🌅 노을 쪽 하늘 · 🌕 달이 수면에 비친다 (반사 방향 기준이라 보는 자리가 바뀌어도 하늘과 같은 자리에)
         {
-          vec3 vd = normalize(vW - cameraPosition); float flat_ = 1.0 - clamp(-vd.y * 1.5, 0.0, 1.0); vec2 hd = normalize(vd.xz + 1e-5);
-          float s = max(dot(hd, uSun), 0.0), m = max(-dot(hd, uSun), 0.0);
-          float band = 0.6 + 0.4 * sin(p.x * 1.1 * uSun.x * 3.0 + p.y * uSun.y * 3.3 + w * 1.6 - t * 0.8);
-          col += uSkyK * flat_ * (pow(s, 5.0) * vec3(0.34, 0.13, 0.2) * (0.6 + 0.4 * band) + pow(s, 60.0) * vec3(0.95, 0.45, 0.2) * band * 0.7);
-          col += uSkyK * flat_ * pow(m, 260.0) * vec3(0.95, 0.86, 0.62) * smoothstep(0.55, 1.0, band) * 0.8;
+          vec3 sunD = normalize(vec3(uSun.x, 0.07, uSun.y)), moonD = normalize(vec3(-uSun.x, 0.42, -uSun.y));
+          float s = max(dot(R, sunD), 0.0), m = max(dot(R, moonD), 0.0);
+          col += uSkyK * (pow(s, 6.0) * vec3(0.34, 0.13, 0.2) * (0.4 + fres) + pow(s, 140.0) * vec3(0.95, 0.45, 0.2) * 0.8);
+          col += uSkyK * pow(m, 900.0) * vec3(0.9, 0.84, 0.64) * 0.9;
         }
         col += exp(-distance(p, uRip[0].xy) * 0.45) * 0.25 * uGlow; // 분수 밑 조명
         if (uFrozen > 0.01) { // ❄️ 얼어붙은 호수: 푸른 얼음 위로 바람에 쓸린 눈 얼룩과 가는 금
@@ -279,7 +297,11 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
           vec3 ice = mix(vec3(0.07, 0.12, 0.24), vec3(0.3, 0.36, 0.5), smoothstep(-0.15, 0.75, dr));
           float cr = abs(sin(p.x * 0.45 + sin(p.y * 0.9) * 0.9 + sin(p.y * 3.1) * 0.12)), cr2 = abs(sin(p.y * 0.5 + sin(p.x * 0.7) * 1.1 + sin(p.x * 2.7) * 0.14));
           ice += (smoothstep(0.018, 0.0, cr) + smoothstep(0.018, 0.0, cr2)) * 0.16 * vec3(0.8, 0.95, 1.0);
-          col = mix(col, ice, uFrozen * 0.88);
+          vec2 la = uLane.xy, lb = uLane.zw, lp = p - la, ld = lb - la; float lh = clamp(dot(lp, ld) / dot(ld, ld), 0.0, 1.0);
+          float jag = sin(p.x * 2.3 + p.y * 1.7) * 0.35 + sin(p.x * 0.9 - p.y * 1.3) * 0.5;
+          float lane = max(smoothstep(uLaneW, uLaneW - 1.4, length(lp - ld * lh) + jag), smoothstep(uPool.z, uPool.z - 1.6, distance(p, uPool.xy) + jag)); // 깨진 얼음 가장자리는 들쭉날쭉 (뱃길 + 가운데 둥근 물)
+          col = mix(col, ice, uFrozen * 0.88 * (1.0 - lane));
+          col += uFrozen * smoothstep(0.25, 0.0, abs(lane - 0.5)) * 0.12 * vec3(0.8, 0.95, 1.0); // 얼음 깨진 테두리
         }
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
@@ -520,13 +542,14 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
   // ---------- 나무다리 · 데크 (올라서는 곳)
   T.set('deck');
   const plankMat = toon('#8a5d3b'), railMat = toon('#6e472b');
-  function deck({ x, z, ang, len, w, h, rails = true, cap = false }) {
+  function deck({ x, z, ang, len, w, h, rails = true, cap = false, bare = false }) {
     decks.push({ x, z, ang, len, w, h });
     const c = Math.cos(ang), sn = Math.sin(ang);
     const at = (along, side) => [x + along * c - side * sn, z + along * sn + side * c];
     for (let a = -len / 2; a <= len / 2 + 0.01; a += 0.55) for (const sd of [-w / 2 - 0.05, w / 2 + 0.05]) addCol(...at(a, sd), 0.16);
     if (cap) for (let sd = -w / 2; sd <= w / 2 + 0.01; sd += 0.55) addCol(...at(len / 2 + 0.05, sd), 0.16);
     const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = -ang;
+    if (bare) { scene.add(g); return g; } // 올라서는 자리 · 충돌만 (모양은 따로 만든다)
     const planks = [];
     for (let a = -len / 2 + 0.2; a <= len / 2 - 0.15; a += 0.42) planks.push({ x: a, y: h - 0.05, z: 0, sx: 0.36, sy: 0.1, sz: w, color: Math.round(a * 7) % 2 ? '#8a5d3b' : '#94653f' });
     g.add(instanced(new THREE.BoxGeometry(1, 1, 1), toon('#ffffff'), planks, { cast: true }));
@@ -550,6 +573,89 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
   }
   // 호숫가 데크: 숲길에서 호수 쪽으로 내민 나무 데크 + 벤치
   deck({ ...LAKE_DECK, cap: true });
+  // ⛵ 호수 나루터 (v1.34): 부스 마당 오솔길이 닿는 동쪽 물가에서 호수로 길게 내민 낡은 나무 잔교.
+  // 비에 젖은 듯 짙은 널빤지 · 굵은 말뚝 · ㄱ자 기둥에 매단 옛날 등잔(허리케인 램프)이 물 위로 길게 비친다. 들머리엔 통나무 난간, 남쪽 옆엔 작은 배 세 척이 밧줄로 묶여 있다
+  T.set('ferry-pier');
+  { const P = FERRY_PIER, L2 = P.len / 2, W2 = P.w / 2, H = P.h;
+    const pg = deck({ ...P, cap: true, rails: false, bare: true });
+    let sd = 11; const rr = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+    // 널빤지: 가로로 깐 두꺼운 판, 판마다 색 · 높이가 조금씩 다르고 사이가 살짝 벌어져 있다. 젖은 나무처럼 불빛이 번들거린다 (PBR 재질)
+    const WOOD = ['#4f3422', '#5b3c27', '#46301f', '#634330', '#553826'];
+    const planks = [];
+    for (let a = -L2 + 0.17; a <= L2 - 0.12; a += 0.34) planks.push({ x: a, y: H - 0.045 + (rr() - 0.5) * 0.012, z: (rr() - 0.5) * 0.06, sx: 0.31, sy: 0.09, sz: P.w + (rr() - 0.5) * 0.12, ry: (rr() - 0.5) * 0.02, color: WOOD[Math.floor(rr() * WOOD.length)] });
+    const wetWood = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.36, metalness: 0.05 });
+    pg.add(instanced(new THREE.BoxGeometry(1, 1, 1), wetWood, planks, { cast: true }));
+    const darkWood = toon('#3a2618'), iron = toon('#2b2622');
+    for (const z of [-W2 + 0.16, W2 - 0.16]) { const beam = new THREE.Mesh(new THREE.BoxGeometry(P.len, 0.2, 0.22), darkWood); beam.position.set(0, H - 0.2, z); pg.add(beam); }
+    // 말뚝: 양옆 가장자리를 따라 물속에서 올라온 굵은 통나무 (등잔 기둥 자리는 비운다)
+    const piles = [];
+    for (let a = -L2 + 0.35; a <= L2 + 0.01; a += 2.3) for (const s of [-1, 1]) {
+      if (s > 0 && PIER_LAMPS.some((l) => Math.abs(l.a - a) < 0.9)) continue;
+      const top = s > 0 ? 0.55 : 0.32, y0 = -0.9;
+      piles.push({ x: a, y: (y0 + H + top) / 2, z: s * (W2 + 0.08), sy: H + top - y0, ry: rr() * 6, color: rr() > 0.5 ? '#4a3323' : '#3f2b1d' });
+    }
+    pg.add(instanced(new THREE.CylinderGeometry(0.15, 0.17, 1, 9), toon('#ffffff'), piles, { cast: true }));
+    // 들머리 통나무 난간 (양쪽 3.4m)
+    const rp = [], rl = [];
+    for (const s of [-1, 1]) {
+      for (const a of [-L2 + 0.15, -L2 + 1.75, -L2 + 3.35]) rp.push({ x: a, y: H + 0.52, z: s * (W2 - 0.07) });
+      for (const y of [H + 0.55, H + 1.0]) rl.push({ x: -L2 + 1.75, y, z: s * (W2 - 0.07), rz: Math.PI / 2 });
+    }
+    pg.add(instanced(new THREE.CylinderGeometry(0.075, 0.085, 1.05, 7), toon('#5a3d28'), rp, { cast: true }));
+    pg.add(instanced(new THREE.CylinderGeometry(0.055, 0.055, 3.4, 7), toon('#6b4a31'), rl, { cast: true }));
+    // 배 묶는 쇠 고리(클리트) + 밧줄: 배마다 잔교 남쪽 가장자리에서 뱃머리로
+    const cleats = [], ropes = [], c = Math.cos(P.ang), s0 = Math.sin(P.ang);
+    for (const b of ROWBOAT.camp) {
+      const ba = (b.x - P.x) * c + (b.z - P.z) * s0; // 배 자리 → 잔교 기준 a
+      const cx = ba + 0.9, cz = -W2 + 0.2;
+      cleats.push({ x: cx, y: H + 0.04, z: cz });
+      const ex = ba + 1.25, ey = 0.5, ez = -2.55, mx = (cx + ex) / 2, my = (H + 0.08 + ey) / 2 - 0.08, mz = (cz + ez) / 2;
+      const dx = ex - cx, dy = ey - H - 0.08, dz = ez - cz, l = Math.hypot(dx, dy, dz);
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, dy, dz).normalize()), e = new THREE.Euler().setFromQuaternion(q);
+      ropes.push({ x: mx, y: my, z: mz, sy: l, rx: e.x, ry: e.y, rz: e.z });
+    }
+    pg.add(instanced(new THREE.BoxGeometry(0.34, 0.06, 0.08), iron, cleats));
+    pg.add(instanced(new THREE.CylinderGeometry(0.018, 0.018, 1, 4), toon('#c9b48a'), ropes));
+    // 🏮 등잔 기둥: 잔교 북쪽 가장자리의 높은 기둥 + 물 쪽으로 내민 팔 + 비스듬한 버팀대, 팔 끝에 옛날 등잔이 매달려 있다
+    const lp = { post: [], arm: [], brace: [], wire: [], handle: [], cap: [], plate: [], globe: [], cage: [], base: [], pool: [] };
+    for (const l of PIER_LAMPS) {
+      const a = l.a, pz = W2 + 0.1, lz = W2 + 0.75, top = 3.0;
+      lp.post.push({ x: a, y: (top - 0.9) / 2, z: pz, sy: top + 0.9 });
+      lp.arm.push({ x: a, y: top - 0.08, z: (pz + lz) / 2 + 0.08, sz: lz - pz + 0.32 });
+      lp.brace.push({ x: a, y: top - 0.34, z: pz + 0.2, rx: -Math.PI / 4 });
+      lp.wire.push({ x: a, y: top - 0.2, z: lz });
+      lp.handle.push({ x: a, y: l.y + 0.16, z: lz, ry: Math.PI / 2 });
+      lp.cap.push({ x: a, y: l.y + 0.08, z: lz }); lp.plate.push({ x: a, y: l.y + 0.03, z: lz });
+      lp.globe.push({ x: a, y: l.y - 0.1, z: lz });
+      for (let k = 0; k < 4; k++) { const t = k * Math.PI / 2 + 0.4; lp.cage.push({ x: a + Math.cos(t) * 0.1, y: l.y - 0.1, z: lz + Math.sin(t) * 0.1 }); }
+      lp.base.push({ x: a, y: l.y - 0.24, z: lz });
+      lp.pool.push({ x: a, y: H + 0.012, z: 0.25, rx: -Math.PI / 2, sx: 1.25, sy: 0.95 });
+      lightSpots.push({ pos: new THREE.Vector3(l.x, l.y - 0.15, l.z), color: new THREE.Color('#ffae55'), intensity: 3.6, distance: 9 });
+    }
+    pg.add(instanced(new THREE.CylinderGeometry(0.1, 0.12, 1, 8), darkWood, lp.post, { cast: true }));
+    pg.add(instanced(new THREE.BoxGeometry(0.12, 0.12, 1), darkWood, lp.arm, { cast: true }));
+    pg.add(instanced(new THREE.BoxGeometry(0.07, 0.6, 0.07), darkWood, lp.brace));
+    pg.add(instanced(new THREE.CylinderGeometry(0.008, 0.008, 0.22, 3), iron, lp.wire));
+    pg.add(instanced(new THREE.TorusGeometry(0.09, 0.008, 4, 12, Math.PI), iron, lp.handle));
+    const brass = toon('#7a5a32');
+    pg.add(instanced(new THREE.ConeGeometry(0.11, 0.09, 10), brass, lp.cap));
+    pg.add(instanced(new THREE.CylinderGeometry(0.12, 0.12, 0.03, 10), brass, lp.plate));
+    pg.add(instanced(new THREE.CylinderGeometry(0.085, 0.095, 0.22, 12), glow('#ffb35a', 2.3), lp.globe));
+    pg.add(instanced(new THREE.BoxGeometry(0.012, 0.24, 0.012), iron, lp.cage));
+    pg.add(instanced(new THREE.CylinderGeometry(0.11, 0.12, 0.08, 10), brass, lp.base));
+    const spill = new THREE.MeshBasicMaterial({ map: radialTexture(), color: '#ff9e45', transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending });
+    const pools = instanced(new THREE.PlaneGeometry(3.2, 3.2), spill, lp.pool); pools.renderOrder = 1; pg.add(pools); // 젖은 널빤지에 번진 불빛
+    // 등잔 둘레 은은한 빛무리 + 안쪽 불꽃 (깜빡깜빡)
+    const halo = new THREE.SpriteMaterial({ map: radialTexture(), color: '#ffa04a', transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending });
+    const flame = new THREE.SpriteMaterial({ map: radialTexture(), color: '#ffe2a8', transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending });
+    const sprites = PIER_LAMPS.map((l, i) => {
+      const h = new THREE.Sprite(halo); h.position.set(l.a, l.y - 0.1, W2 + 0.75); h.scale.setScalar(1.5); pg.add(h);
+      const f = new THREE.Sprite(flame); f.position.set(l.a, l.y - 0.12, W2 + 0.75); f.scale.setScalar(0.2); pg.add(f);
+      return { h, f, ph: i * 1.9 };
+    });
+    updaters.push((t) => { for (const o of sprites) { const k = 0.92 + Math.sin(t * 9.1 + o.ph) * 0.05 + Math.sin(t * 14.3 + o.ph * 2) * 0.03; o.h.scale.setScalar(1.5 * k); o.f.scale.set(0.17 * k, 0.24 * k, 1); } });
+  }
+  T.set('deck');
   placeEl(createBench({ style: 'trail', lowSpec }), LAKE_BENCH.x, LAKE_BENCH.y, LAKE_BENCH.z, LAKE_BENCH.ry); // 앉을 수 있는 벤치 (config LOUNGE_SEATS)
   for (const b of SHORE_BENCHES) placeEl(createBench({ style: 'trail', lowSpec }), b.x, 0, b.z, b.ry); // 길 옆에서 호수를 보는 벤치
 
@@ -692,14 +798,20 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
   // ---------- 갈림길 표지판 (v1.19.1): 숲길에서 캠핑장 출입구로 꺾이는 곳마다 「🔥 불멍존」 화살표 팻말
   T.set(null);
   //   팻말 끝이 출입구 쪽을 가리킨다. 숲길을 따라 어느 쪽에서 와도 읽히게 앞뒤 양면 (뒷면은 화살표 방향을 반대로)
-  for (const sp of TRAIL.spurs) {
+  const SPUR_U = [9.9, 2.15, 10.9, 1.0]; // 갈림길이 닿는 산책로 자리 (config TRAIL.spurs 와 같은 순서)
+  TRAIL.spurs.forEach((sp, si) => {
     const [jx, jz] = sp[sp.length - 1], [px, pz] = sp[sp.length - 2];
     const dl = Math.hypot(px - jx, pz - jz) || 1, dx = (px - jx) / dl, dz = (pz - jz) / dl; // 갈림길 → 출입구 쪽
     // 숲길 가장자리, 갈림길 옆 (출입구 쪽 길 입구 한쪽). 화살표 끝이 출입구를 가리키는 원목 이정표
     const sx = jx + dx * (TRAIL.width / 2 + 1.6) - dz * 2.1, sz = jz + dz * (TRAIL.width / 2 + 1.6) + dx * 2.1;
-    fingerpost(scene, sx, sz, [{ text: '불멍존 · 캠핑장', to: { x: sx + dx * 10, z: sz + dz * 10 } }], { height: 2.3 });
+    // ⛵ v1.34.1: 산책로를 따라 나루터 쪽 (호수를 짧게 도는 방향)
+    const u = SPUR_U[si], du = ((((0.95 - u) % 24) + 36) % 24) - 12, [fx, fz] = curveAt(TRAIL.loop, u + Math.sign(du) * Math.min(1.2, Math.abs(du) || 1));
+    const ferryTo = Math.abs(du) < 0.4 ? { x: FERRY_PIER.x, z: FERRY_PIER.z } : { x: fx, z: fz };
+    fingerpost(scene, sx, sz, [{ text: '불멍존 · 캠핑장', to: { x: sx + dx * 10, z: sz + dz * 10 } }, { text: '호수 나루터', to: ferryTo }], { height: 2.3 });
     addCol(sx, sz, 0.15);
-  }
+  });
+  // ⛵ 캠핑장 북동쪽 문 안쪽: 나루터 가는 이정표 (문 → 산책로 → 개울 다리 옆 나루터)
+  { const g = GATES.find((q) => q.id === 'ne'), x = g.x - 2.6, z = g.z + 4.5; fingerpost(scene, x, z, [{ text: '호수 나루터 🛶', to: { x: g.x, z: g.z - 6 } }, { text: '호수 산책로', to: { x: g.x, z: g.z - 6 } }], { height: 2.4 }); addCol(x, z, 0.15); }
 
   // ---------- 숲길 랜턴: 길을 따라 듬성듬성, 언덕 근처는 별이 잘 보이게 비운다
   T.set('trail-lantern');
@@ -1083,7 +1195,7 @@ export function buildTrail(scene, { addCol, updaters, lightSpots, lowSpec = fals
 
   T.set(null);
   return {
-    treeBlocked, heightAt, loop, spurs, chairs, cherryBlooms,
+    treeBlocked, heightAt, loop, spurs, chairs, cherryBlooms, waterMat,
     /** 흔들의자 흔들기 (a: 기울기 rad) */
     rockChair(i, a) { const c = chairs[i]; if (c) c.rock.rotation.x = a; },
     setTheme(kind) {
