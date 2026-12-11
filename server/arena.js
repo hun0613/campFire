@@ -117,15 +117,47 @@ export function kstLabel(ms) {
   const d = new Date(ms + 9 * 3600e3);
   return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 (${'일월화수목금토'[d.getUTCDay()]}) ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
 }
-function notify(e, key, msg) {
+/** 기록 남기기 (알림 · 📣 포스터 공유): 메모리 + 노션 「알림 보냄」 칸 */
+function keepSent(e, key) {
   e.sent = mergeSent(e.sent, key);
   sentMem.set(e.id, mergeSent(sentMem.get(e.id), key));
+}
+const saveSent = (e) => { if (notionOn() && !e.id.startsWith('local-')) notion(`pages/${e.id}`, { properties: { '알림 보냄': { rich_text: rt(e.sent) }, '알림 구독': { rich_text: rt(e.push) } } }, 'PATCH').catch(() => {}); };
+function notify(e, key, msg) {
+  keepSent(e, key);
   const sub = e.push;
   push.send(sub, { ...msg, url: '/?utm_source=push&utm_medium=notification&utm_campaign=arena_stage', tag: `stage-${e.id}` }).then((r) => {
     if (r === 'gone' && e.push === sub) e.push = ''; // 알림을 껐거나 앱을 지웠다 → 구독 정보를 지운다
-    if (notionOn() && !e.id.startsWith('local-')) notion(`pages/${e.id}`, { properties: { '알림 보냄': { rich_text: rt(e.sent) }, '알림 구독': { rich_text: rt(e.push) } } }, 'PATCH').catch(() => {});
+    saveSent(e);
     if (r !== 'fail') console.log(`[push] ${key} → ${r} 「${e.title}」`);
   });
+}
+
+export const isShared = (e) => hasSent(e, '공유');
+/**
+ * 📣 무대 포스터 공유 (v1.35): 신청한 기기가 자기 무대 포스터를 처음 공유하면 true (무대마다 한 번, 노션에 남는다)
+ * 끝난 무대 · 내려진 무대 · 남의 무대는 보상하지 않는다
+ */
+export function markShared(id, tag, now = Date.now()) {
+  const e = items.find((x) => x.id === id);
+  if (!e || !tag || e.tag !== tag || e.status !== '승인' || endOf(e) < now) return null;
+  if (hasSent(e, '공유')) return false;
+  keepSent(e, '공유');
+  saveSent(e);
+  return e;
+}
+/** 🚨 지금 무대 신고: 신청한 사람 말고 서로 다른 캠퍼 STOP_REPORTS 명이 신고하면 바로 내린다 → { e, n, stopped } */
+export const STOP_REPORTS = 2;
+const reports = new Map(); // id → Set(tag)
+export async function reportShow(tag, now = Date.now()) {
+  const c = current(now), e = c && items.find((x) => x.id === c.id);
+  if (!e || !tag || e.tag === tag) return null;
+  const set = reports.get(e.id) || new Set();
+  if (set.has(tag)) return { e, n: set.size, again: true };
+  set.add(tag); reports.set(e.id, set);
+  keepSent(e, `신고:${tag.slice(0, 6)}`); saveSent(e);
+  if (set.size >= STOP_REPORTS) { await update(e.id, { status: '거절' }).catch(() => {}); return { e, n: set.size, stopped: true }; }
+  return { e, n: set.size };
 }
 
 const endOf = (e) => e.at + Math.min(MAX_DUR, e.dur || DEFAULT_DUR) * 1000 + 2000;
@@ -143,7 +175,7 @@ export function current(now = Date.now()) {
 export function mine(tag, now = Date.now()) {
   if (!tag) return [];
   return items.filter((e) => e.tag === tag && (e.status === '대기' || (e.at && endOf(e) > now - 86400e3)))
-    .slice(0, 6).map(({ id, title, at, status, msg }) => ({ id, title, at, status, msg }));
+    .slice(0, 6).map(({ id, title, at, status, msg, vid, by, sent }) => ({ id, title, at, status, msg, vid, by, shared: hasSent({ sent }, '공유') }));
 }
 const busyFor = (tag, now) => items.filter((e) => e.tag === tag && (e.status === '대기' || (e.status === '승인' && endOf(e) > now))).length;
 
@@ -166,7 +198,7 @@ export async function apply({ vid, title, channel, dur, by, msg, at, tag, sub },
   if (tag && busyFor(tag, now) >= PER_DEVICE) return { ok: false, why: `신청은 한 사람이 ${PER_DEVICE}곡까지 걸어 둘 수 있어요 (끝나거나 거절되면 다시 신청)` };
   const o = overlaps(at, dur, undefined, true); // v1.26.5: 승인된 무대 + 먼저 들어온 신청과 겹치면 막는다
   if (o) return { ok: false, taken: true, why: o.status === '승인' ? '그 시각엔 이미 무대가 잡혀 있어요. 다른 칸을 골라 주세요' : '그 시각엔 먼저 들어온 무대 신청이 있어요. 다른 칸을 골라 주세요' };
-  const e = { id: '', title: String(title || '').slice(0, 120) || '제목 없는 곡', vid, channel: String(channel || '').slice(0, 80), by: String(by || '').slice(0, 24), msg: String(msg || '').trim().slice(0, MSG_LEN), at, status: '대기', dur: Math.round(dur) || 0, tag: tag || '', created: now, push: push.cleanSub(sub), sent: '' };
+  const e = { id: '', title: String(title || '').slice(0, 120) || '제목 없는 곡', vid, channel: String(channel || '').slice(0, 80), by: String(by || '').slice(0, 24), msg: String(msg || '').trim().slice(0, MSG_LEN), at, status: '승인', dur: Math.round(dur) || 0, tag: tag || '', created: now, push: push.cleanSub(sub), sent: '' }; // v1.35: 승인 없이 바로 무대에 (관리실에서 언제든 내린다)
   // 노션에 쓰는 동안 다른 사람이 같은 칸을 신청하지 못하게 먼저 목록에 넣어 둔다 (실패하면 뺀다)
   e.id = `local-${now}-${Math.random().toString(36).slice(2, 7)}`;
   items.unshift(e);
@@ -174,6 +206,7 @@ export async function apply({ vid, title, channel, dur, by, msg, at, tag, sub },
     try { e.id = (await notion('pages', { parent: { database_id: DB }, properties: props(e) })).id; }
     catch (err) { items = items.filter((x) => x !== e); throw err; }
   }
+  onChange();
   return { ok: true, item: e };
 }
 

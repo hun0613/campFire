@@ -59,6 +59,24 @@ server.on('request', (req, res) => {
     res.end(JSON.stringify({ urls, public: !!PUBLIC_URL, players: players.size, theme: weather.currentTheme() }));
   }
 });
+// 📣 무대 포스터용 유튜브 썸네일 (v1.35): i.ytimg.com 은 CORS 를 안 줘서 캔버스에 그리면 저장이 막힌다 → 같은 주소로 대신 받아 준다
+const thumbs = new Map(); // vid → Buffer (최근 60개)
+server.on('request', (req, res) => {
+  const tm = req.url?.match(/^\/api\/thumb\/([A-Za-z0-9_-]{11})$/);
+  if (!tm) return;
+  const vid = tm[1], hit = thumbs.get(vid);
+  const out = (buf) => { res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400' }); res.end(buf); };
+  if (hit) { out(hit); return; }
+  fetch(`https://i.ytimg.com/vi/${vid}/hqdefault.jpg`, { signal: AbortSignal.timeout(6000) })
+    .then(async (r) => {
+      if (!r.ok || !/^image\//.test(r.headers.get('content-type') || '')) throw new Error(String(r.status));
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length > 400e3) throw new Error('too big');
+      thumbs.set(vid, buf); if (thumbs.size > 60) thumbs.delete(thumbs.keys().next().value);
+      out(buf);
+    })
+    .catch(() => { res.writeHead(404); res.end(); });
+});
 // 관리자 페이지: /admin → admin.html, /api/admin/* → 관리자 API
 server.on('request', (req, res) => {
   if (req.url === '/admin' || req.url === '/admin/') req.url = '/admin.html';
@@ -68,7 +86,7 @@ server.on('request', (req, res) => {
   if (req.url?.startsWith('/api/admin/')) handleAdmin(req, res, () => ({ players: players.size }), { onBoardChange: () => broadcast({ t: 'boardUpdate' }), arenaAdd: adminAddShow });
 });
 const passThrough = (handler) => (req, res) => {
-  if (req.url !== '/api/info' && !req.url?.startsWith('/api/admin/') && !(!isProd && req.url?.startsWith('/api/ds/'))) handler(req, res);
+  if (req.url !== '/api/info' && !req.url?.startsWith('/api/admin/') && !req.url?.startsWith('/api/thumb/') && !(!isProd && req.url?.startsWith('/api/ds/'))) handler(req, res);
 };
 
 if (!isProd) {
@@ -82,7 +100,7 @@ if (!isProd) {
 } else {
   const MIME = {
     '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
-    '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
+    '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
     '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.otf': 'font/otf', '.m4a': 'audio/mp4',
   };
   server.on('request', passThrough((req, res) => {
@@ -1340,9 +1358,33 @@ function handle(ws, ctx, m) {
         const r = await arena.apply({ vid, title: info.title || m.title, channel: info.channel, dur: info.duration || 0, by: me.name, msg: mod.clean(m.msg), at, tag: me.tag, sub: m.sub });
         ctx.arenaPending = false;
         if (!r.ok) { send(ws, { t: 'arenaFail', text: r.why, taken: !!r.taken }); return; }
-        adminPush.notify({ title: '🎤 새 무대 신청', body: `${r.item.by} · ${arena.kstLabel(r.item.at)} · ${r.item.title}`, url: '/admin#arena', tag: 'admin-arena' });
-        send(ws, { t: 'arenaApplied', item: { id: r.item.id, title: r.item.title, at: r.item.at, status: r.item.status }, mine: arena.mine(me.tag), held: arena.held() });
+        adminPush.notify({ title: '🎤 새 무대가 올라갔어요', body: `${r.item.by} · ${arena.kstLabel(r.item.at)} · ${r.item.title} (이상하면 관리실에서 내려요)`, url: '/admin#arena', tag: 'admin-arena' });
+        send(ws, { t: 'arenaApplied', item: { id: r.item.id, title: r.item.title, at: r.item.at, status: r.item.status, vid: r.item.vid, by: r.item.by, msg: r.item.msg, shared: false }, mine: arena.mine(me.tag), held: arena.held() });
       }).catch((e) => { ctx.arenaPending = false; console.error('[arena]', e.message); send(ws, { t: 'arenaFail', text: '신청하지 못했어요. 잠시 후 다시 시도해 주세요' }); });
+      break;
+    }
+    case 'stageShare': { // 📣 내 무대 포스터를 공유했다 (v1.35): 무대마다 한 번 코인
+      if (now - (me.lastStageShare || 0) < 2000) return;
+      me.lastStageShare = now;
+      const e = arena.markShared(String(m.id || ''), me.tag, now);
+      if (e) {
+        refreshCoins(me);
+        me.coins = Math.min(CFG.MAX_COINS, me.coins + CFG.STAGE_SHARE_BONUS);
+        bump(me, 'share');
+        send(ws, { t: 'stageShared', id: e.id, n: CFG.STAGE_SHARE_BONUS, mine: arena.mine(me.tag) });
+        send(ws, inv(me));
+      } else send(ws, { t: 'stageShared', id: m.id, n: 0, why: e === false ? 'again' : 'gone' });
+      break;
+    }
+    case 'stageReport': { // 🚨 지금 무대 신고 (v1.35): 신청 없이 바로 올라가니 이상한 영상은 캠퍼들이 함께 내린다
+      if (now - (me.lastStageReport || 0) < 3000 || me.zone !== 'arena') return;
+      me.lastStageReport = now;
+      arena.reportShow(me.tag, now).then((r) => {
+        if (!r) { send(ws, { t: 'toast', text: '지금 신고할 무대가 없어요' }); return; }
+        if (r.again) { send(ws, { t: 'toast', text: '이미 신고했어요. 운영자가 확인하고 있어요' }); return; }
+        adminPush.notify({ title: r.stopped ? '🚨 무대가 신고로 내려갔어요' : '🚨 무대 신고', body: `「${r.e.title}」 · ${r.e.by} · 신고 ${r.n}명`, url: '/admin#arena', tag: 'admin-arena' });
+        send(ws, { t: 'toast', text: r.stopped ? '🚨 신고가 모여 이 무대를 내렸어요. 알려 줘서 고마워요' : '🚨 신고했어요. 운영자가 확인할게요 · 다른 캠퍼도 신고하면 바로 내려가요' });
+      }).catch(() => {});
       break;
     }
     case 'boardGet': { // 캠핑장 소식 게시판

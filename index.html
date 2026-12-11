@@ -43,7 +43,7 @@
       <div class="field"><label>옷 색</label><div class="swatches" data-key="shirt"></div></div>
       <div class="field"><label>바지</label><div class="swatches" data-key="pants"></div></div>
       <div class="field"><label>모자</label><div class="choices" data-key="hat"></div></div>
-      <label id="joinPushRow" class="join-push hidden"><input type="checkbox" id="joinPush" checked /><span><b>🔔 알림 받기</b><small>신청한 무대 승인 · 시작 10분 전, 펫 바구니가 가득 찰 때만 (광고 없음 · 언제든 끌 수 있어요)</small></span></label>
+      <label id="joinPushRow" class="join-push hidden"><input type="checkbox" id="joinPush" checked /><span><b>🔔 알림 받기</b><small>내 무대 시작 10분 전, 펫 바구니가 가득 찰 때만 (광고 없음 · 언제든 끌 수 있어요)</small></span></label>
       <button id="joinBtn" class="btn" disabled>준비 중…</button>
       <button class="install-btn link-btn hidden" data-icon="install">홈 화면에 앱으로 설치하기 <small>전체 화면으로 즐겨요</small></button>
       <div id="lanInfo" class="lan hidden"></div>
@@ -255,12 +255,12 @@
   <div id="arenaModal" class="overlay hidden">
     <div class="card help-card music-card arena-card">
       <div class="title small" id="arenaTitle">🎤 불멍 아레나 무대 신청</div>
-      <div class="ar-intro ar-apply">신청한 곡이 승인되면 그 시각에 <b>이 무대 대형 전광판</b>에서 모두 함께 들어요 · 승인 전까지는 「승인 대기」로 보여요</div>
+      <div class="ar-intro ar-apply">신청하면 <b>바로 타임테이블에 올라가고</b>, 그 시각에 이 무대 대형 전광판에서 모두 함께 들어요 · 포스터를 공유하면 <b>🪙5</b></div>
       <div class="ar-scroll">
         <div class="mm-list-title">📅 타임테이블</div>
         <div id="arenaTable" class="ar-table"></div>
         <div id="arenaMine" class="ar-mine"></div>
-        <div class="ar-viewnote ar-view">🎈 무대 신청은 열기구를 타고 가서 아레나 승강장 앞 「🎤 무대 신청」 부스에서 할 수 있어요 · 승인된 무대는 그 시각에 아레나 대형 전광판에서 함께 들어요</div>
+        <div class="ar-viewnote ar-view">🎈 무대 신청은 열기구를 타고 가서 아레나 승강장 앞 「🎤 무대 신청」 부스에서 할 수 있어요 · 신청하면 바로 무대에 올라가요</div>
         <div class="ar-apply">
         <div class="mm-list-title">✍️ 곡 고르기</div>
         <form id="arenaForm" class="mm-row" autocomplete="off">
@@ -274,14 +274,25 @@
         <div class="mm-list-title">🕘 원하는 시각 <small>(15분 칸 · 한국 시간)</small></div>
         <div class="ar-when"><select id="arenaDay"></select><select id="arenaTime"></select></div>
         <input id="arenaMsg" class="ar-msg" maxlength="60" placeholder="무대에 띄울 한마디 (선택) 예: 첫눈 오는 밤에 ❄️" />
-        <label id="arenaBellRow" class="ar-bell hidden"><input type="checkbox" id="arenaBell" checked /> 🔔 승인되면 · 시작 10분 전에 알림 받기</label>
+        <label id="arenaBellRow" class="ar-bell hidden"><input type="checkbox" id="arenaBell" checked /> 🔔 내 무대 시작 10분 전에 알림 받기</label>
         </div>
       </div>
-      <button class="btn ar-apply" id="arenaSend">🎤 신청하기</button>
-      <div class="mm-rules ar-apply">운영자가 확인하고 승인해요 · 한 사람이 2곡까지 걸어 둘 수 있어요 · 한 무대는 15분까지</div>
+      <button class="btn ar-apply" id="arenaSend">🎤 무대에 올리기</button>
+      <div class="mm-rules ar-apply">한 사람이 2곡까지 걸어 둘 수 있어요 · 한 무대는 15분까지 · 이상한 영상은 신고되면 바로 내려가요</div>
       <button class="btn ghost" id="arenaClose">닫기</button>
     </div>
   </div>
+
+  <!-- 📣 내 무대 포스터 (v1.35): 신청하면 바로 무대에 → 포스터 공유하면 무대마다 한 번 코인 -->
+  <div id="stagePoster" class="overlay hidden">
+    <div class="card help-card sp-card">
+      <div class="title small">📣 내 무대 포스터</div>
+      <div class="sp-img"><canvas id="spCanvas" aria-label="내 무대 포스터"></canvas></div>
+      <div class="sp-sub" id="spSub"></div>
+      <div class="sp-btns"><button class="btn ghost" id="spClose" type="button">닫기</button><button class="btn" id="spShare" type="button" data-icon="share">공유하고 받기</button></div>
+    </div>
+  </div>
+  <button id="stageReportBtn" class="stage-report hidden" type="button" title="이 무대 신고하기">🚨 무대 신고</button>
 
   <div id="storeModal" class="overlay hidden">
     <div class="card help-card store-card">
@@ -367,20 +378,21 @@
   <!-- 🏮 소원 등불 (v1.34): 등불지기에게 받은 등불에 그림 · 글씨를 적어 호수 위 · 호숫가 어디서든 날린다 -->
   <div id="wishModal" class="overlay hidden">
     <div class="card help-card wish-card">
-      <div class="title small" id="wishTitle">🏮 등불에 마음 적기</div>
+      <div class="title small" id="wishTitle">🏮 등불에 그리고 적기</div>
       <div class="wish-paper" id="wishPaper">
         <canvas id="wishCanvas" width="512" height="352" aria-label="등불 그림판 (손가락 · 마우스로 그려요)"></canvas>
-        <div class="wish-line"><input id="wishText" type="text" maxlength="40" placeholder="한 줄 적기 · 예) 올해도 수고했어, 나 🌙" spellcheck="false" autocomplete="off" enterkeyhint="done"><span id="wishCount" class="wish-count">0/40</span></div>
+        <div class="wish-line"><input id="wishText" type="text" maxlength="40" placeholder="한 줄 적기 · 예) 올해도 수고했어 🌙" spellcheck="false" autocomplete="off" enterkeyhint="done"><span id="wishCount" class="wish-count">0/40</span></div>
       </div>
       <div class="wish-tools" id="wishTools">
         <div class="wish-inks" id="wishInks"></div>
         <div class="wish-widths" id="wishWidths"></div>
-        <button type="button" class="wish-tool" id="wishUndo" title="되돌리기">↶</button>
-        <button type="button" class="wish-tool" id="wishClear" title="그림 지우기">🗑</button>
+        <button type="button" class="wish-tool" id="wishUndo" title="한 획 되돌리기" aria-label="한 획 되돌리기" data-icon="undo"></button>
+        <button type="button" class="wish-tool" id="wishClear" title="그림 모두 지우기" aria-label="그림 모두 지우기" data-icon="trash"></button>
       </div>
-      <div class="wish-row"><div class="wish-colors" id="wishColors"></div><label class="wish-priv"><input type="checkbox" id="wishPriv"> 🔒 나만 보기</label></div>
+      <div class="wish-row"><div class="wish-colors" id="wishColors"></div><div class="wish-seg" id="wishSeg" role="radiogroup" aria-label="누구에게 보일까요"><button type="button" class="on" data-priv="0" role="radio" aria-checked="true">👁 모두</button><button type="button" data-priv="1" role="radio" aria-checked="false">🔒 나만</button></div></div>
+      <div class="wish-note" id="wishNote"></div>
       <div id="wishErr" class="mm-err hidden"></div>
-      <div class="wish-btns"><button class="btn ghost" id="wishClose" type="button">닫기</button><button class="btn" id="wishSend" type="button">🏮 등불 날리기</button></div>
+      <div class="wish-btns"><button class="btn ghost" id="wishClose" type="button">닫기</button><button class="btn" id="wishSend" type="button">🏮 날리기</button></div>
     </div>
   </div>
   <div id="wishRead" class="overlay hidden">

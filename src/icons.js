@@ -37,6 +37,10 @@ const G = {
   next: { s: '<path d="M8 4.8c0-.9 1-1.4 1.7-.9l9.6 7.2c.6.5.6 1.4 0 1.8l-9.6 7.2c-.7.5-1.7 0-1.7-.9z"/>' },
   prev: { s: '<path d="M16 4.8c0-.9-1-1.4-1.7-.9l-9.6 7.2c-.6.5-.6 1.4 0 1.8l9.6 7.2c.7.5 1.7 0 1.7-.9z"/>' },
   search: { s: '<circle cx="10.3" cy="10.3" r="7.3"/>' + L('M15.8 15.8l5.2 5.2', 3.4), c: '<circle cx="10.3" cy="10.3" r="4.5" ' + F + '/>' },
+  lantern: { s: '<rect x="8.4" y="1.4" width="7.2" height="3" rx="1.1"/><path d="M12 4.1c5.5 0 8.6 3.5 8.6 7.9s-3.1 7.9-8.6 7.9S3.4 16.4 3.4 12 6.5 4.1 12 4.1z"/><rect x="8.4" y="19.6" width="7.2" height="3" rx="1.1"/>', c: '<path d="M12 5.4v13.2M8.3 6c-1.9 3.4-1.9 8.6 0 12M15.7 6c1.9 3.4 1.9 8.6 0 12" stroke-width="1.2"/>' }, // 🏮 소원 등불 (v1.34.1)
+  undo: { s: L('M8.6 9.4h6.6a5 5 0 010 10H10', 3.1) + '<path d="M10.2 3.8L3.4 9.4l6.8 5.6z" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/>' },
+  trash: { s: '<path d="M5.2 8h13.6l-1.2 12.1a2 2 0 01-2 1.8H8.4a2 2 0 01-2-1.8z"/><rect x="3.2" y="4.4" width="17.6" height="2.7" rx="1.35"/><path d="M9.2 4.6V3.4c0-.7.5-1.2 1.2-1.2h3.2c.7 0 1.2.5 1.2 1.2v1.2z"/>', c: '<path d="M10 11.4v6.8M14 11.4v6.8" stroke-width="1.7"/>' },
+  lock: { s: '<rect x="3.8" y="10" width="16.4" height="11.8" rx="2.6"/>' + L('M7.7 10.6V7.4a4.3 4.3 0 018.6 0v3.2', 2.7), c: '<circle cx="12" cy="15.1" r="1.8" ' + F + '/><path d="M12 15.6v2.8" stroke-width="2"/>' },
   pen: { s: '<path d="M3.2 20.8l1.3-5L15.4 4.9a2.4 2.4 0 013.4 0l.3.3a2.4 2.4 0 010 3.4L8.2 19.5z"/>', c: '<path d="M13.7 6.6l3.7 3.7" stroke-width="1.4"/>' },
   coin: { s: '<circle cx="12" cy="12" r="10"/>', c: '<circle cx="12" cy="12" r="6.1" stroke-width="1.6"/>' },
   disc: { s: '<circle cx="12" cy="12" r="10"/>', c: '<circle cx="12" cy="12" r="2.6" ' + F + '/><path d="M12 5.2a6.8 6.8 0 016.8 6.8" stroke-width="1.4"/>' },
@@ -128,6 +132,10 @@ export const NORM = {
   siren: [0.857, 0.05, 1.05],
   ban: [0.864, 0.05, 0.05],
   check: [1.071, 0.05, -0.25],
+  lantern: [0.96, 0, 0], // v1.34.1
+  undo: [0.9, -0.35, -0.15],
+  trash: [0.93, 0, 0],
+  lock: [0.94, 0, 0.25],
 };
 
 let uid = 0;
@@ -157,7 +165,7 @@ export const EMOJI_ICON = {
   '▶': 'next', '🪵': 'log', '🪓': 'axe', '💬': 'talk', '📦': 'box', '📖': 'book', '📌': 'pin', '🚶': 'walk', '⛺': 'tent', '🏕️': 'tent',
   '🚪': 'door', '✨': 'sparkle', '✦': 'sparkle', '🪑': 'chair', '🔥': 'fire', '✋': 'hand', '🔊': 'sound', '🎵': 'music', '💿': 'disc', '🎸': 'guitar', '🦘': 'jump',
   '🪄': 'wand', '⚔️': 'swords', '🐾': 'paw', '🎈': 'balloon', '🎤': 'mic', '🪙': 'coin', '💱': 'swap', '🎒': 'backpack', '👝': 'bag', '🏠': 'home', '🚨': 'siren', '🚫': 'ban', '✔': 'check',
-  '🔨': 'mallet', '🍡': 'skewer', '🔫': 'water', '🎯': 'sling', '👁': 'eye',
+  '🔨': 'mallet', '🍡': 'skewer', '🔫': 'water', '🎯': 'sling', '👁': 'eye', '🏮': 'lantern', '🔒': 'lock',
 };
 const BARE = Object.fromEntries(Object.entries(EMOJI_ICON).map(([e, n]) => [e.replace('\ufe0f', ''), n]));
 const EMOJI_RE = new RegExp(`(${Object.keys(BARE).join('|')})\\ufe0f?`, 'gu');

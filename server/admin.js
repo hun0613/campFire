@@ -194,7 +194,7 @@ export async function handleAdmin(req, res, getStats, hooks = {}) {
     // 🎤 아레나 무대 신청: 목록 · 승인/거절/대기 · 시각 바꾸기 · 지우기
     if (route === 'arena' && req.method === 'GET') {
       const items = await arena.refresh();
-      send(res, 200, { items: items.map(({ tag, push, sent, ...e }) => ({ ...e, bell: !!push })), notion: arena.notionOn(), now: Date.now(), defaultDur: arena.DEFAULT_DUR });
+      send(res, 200, { items: items.map(({ tag, push, sent, ...e }) => ({ ...e, admin: tag === 'admin', bell: !!push, shared: arena.isShared({ sent }), reports: String(sent || '').split(',').filter((k) => k.startsWith('신고:')).length })), notion: arena.notionOn(), now: Date.now(), defaultDur: arena.DEFAULT_DUR });
       return true;
     }
     if (route === 'arena' && req.method === 'POST') { // 관리실에서 무대 바로 올리기
@@ -206,7 +206,7 @@ export async function handleAdmin(req, res, getStats, hooks = {}) {
     if (am && req.method === 'PATCH') {
       const { status, at } = await readJson(req);
       const item = await arena.update(am[1], { status, at });
-      send(res, 200, { item: { ...item, tag: undefined, push: undefined, sent: undefined, bell: !!item.push } });
+      send(res, 200, { item: { ...item, tag: undefined, push: undefined, sent: undefined, bell: !!item.push, shared: arena.isShared(item), reports: String(item.sent || '').split(',').filter((k) => k.startsWith('신고:')).length } });
       return true;
     }
     if (am && req.method === 'DELETE') {

@@ -1831,6 +1831,16 @@ body.touch #wandPick { right: calc(16px + env(safe-area-inset-right)); bottom: c
 #wandPick .wp-ico { width: 30px; text-align: center; }
 
 /* ---------- 🪵 새긴 아이콘으로 통일 (v1.29) ---------- */
+/* 🏮 등불 종이 도구 (v1.34.1): 굵기 · 되돌리기 · 지우기 · 모두/나만 도 같은 나무판에 새긴 아이콘 */
+.wish-width, .wish-tool, .wish-seg button { background: var(--grain), linear-gradient(180deg, var(--wood-hi), var(--wood) 60%, var(--wood-lo)); color: var(--engrave); text-shadow: 0 1px 0 var(--engrave-hi);
+  border: 1px solid var(--wood-edge); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .85), 0 2px 0 var(--wood-edge); }
+.wish-seg button { border: none; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .85); }
+.wish-tool:active, .wish-width.on, .wish-seg button.on { background: var(--grain), linear-gradient(180deg, #d9ab70, #e9c58e); color: #5b3719; text-shadow: 0 1px 0 rgba(255, 240, 210, .6);
+  box-shadow: inset 0 0 0 1px var(--wood-deep), inset 0 3px 5px rgba(90, 50, 15, .35); transform: none; }
+.wish-width.on { border-color: var(--wood-deep); }
+.wish-tool:active { transform: translateY(1px); }
+.lantern-btn { color: var(--engrave); }
+.lantern-btn .ico { width: 24px; height: 24px; vertical-align: -5px; }
 .ex-tab { background: var(--grain), linear-gradient(180deg, var(--wood-hi), var(--wood) 60%, var(--wood-lo)); color: var(--engrave); text-shadow: 0 1px 0 var(--engrave-hi);
   box-shadow: inset 0 0 0 1px var(--wood-edge), inset 0 2px 0 rgba(255, 255, 255, .8); }
 .ex-tab.on { background: var(--grain), linear-gradient(180deg, #d9ab70, #e9c58e); color: #5b3719; text-shadow: 0 1px 0 rgba(255, 240, 210, .6);
@@ -1961,10 +1971,11 @@ body.touch #huntBtn.hunt-btn.on { background: rgba(190, 62, 26, .85); border-col
 .wish-tools { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
 .wish-inks, .wish-widths { display: flex; gap: 6px; }
 .wish-ink { width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(90, 60, 30, 0.18); padding: 0; cursor: pointer; }
-.wish-ink.on, .wish-width.on { border-color: #e0761c; transform: scale(1.12); box-shadow: 0 0 0 2px rgba(224, 118, 28, 0.25); }
-.wish-width { width: 30px; height: 30px; border-radius: 8px; border: 2px solid rgba(90, 60, 30, 0.18); background: #fff6e6; padding: 0; cursor: pointer; display: grid; place-items: center; }
-.wish-width i { display: block; border-radius: 50%; background: #5a3c1e; }
-.wish-tool { margin-left: auto; width: 34px; height: 30px; border-radius: 8px; border: 2px solid rgba(90, 60, 30, 0.18); background: #fff6e6; color: #5a3c1e; font: inherit; font-size: 17px; line-height: 1; cursor: pointer; }
+.wish-ink.on { border-color: #e0761c; transform: scale(1.12); box-shadow: 0 0 0 2px rgba(224, 118, 28, 0.25); }
+.wish-width { width: 30px; height: 30px; border-radius: 8px; padding: 0; cursor: pointer; display: grid; place-items: center; }
+.wish-width i { display: block; border-radius: 50%; background: var(--engrave); box-shadow: 0 1px 0 var(--engrave-hi), inset 0 1.5px 1.5px var(--engrave-shade); } /* 새긴 점 */
+.wish-tool { margin-left: auto; width: 34px; height: 30px; border-radius: 8px; font: inherit; font-size: 17px; line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0; }
+.wish-tool .ico { width: 18px; height: 18px; vertical-align: 0; }
 .wish-tool + .wish-tool { margin-left: 0; }
 .lantern-btn { position: fixed; right: 16px; top: 50%; transform: translateY(-50%); z-index: 30; border: none; border-radius: 999px; padding: 10px 14px; font: inherit; font-size: 20px; color: #5a2e14; cursor: pointer;
   background: radial-gradient(circle at 50% 70%, #fff1c8, #ffc276 70%); box-shadow: 0 0 18px rgba(255, 180, 90, 0.75), 0 3px 0 rgba(120, 70, 20, 0.4); }
@@ -1975,9 +1986,10 @@ body.touch .lantern-btn { right: max(10px, env(safe-area-inset-right)); top: 42%
 .wish-colors { display: flex; gap: 8px; }
 .wish-color { width: 28px; height: 28px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); padding: 0; cursor: pointer; box-shadow: 0 0 8px rgba(255, 200, 120, 0.4); }
 .wish-color.on { border-color: #fff; transform: scale(1.12); }
-.wish-priv { display: flex; align-items: center; gap: 5px; font-size: 14px; cursor: pointer; white-space: nowrap; }
-.wish-priv small { opacity: 0.7; font-size: 12px; }
-.wish-note { margin-top: 8px; font-size: 12px; opacity: 0.7; line-height: 1.5; }
+.wish-seg { display: flex; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 0 var(--wood-edge); }
+.wish-seg button { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 13px; border: none; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.wish-seg button + button { border-left: 1px solid var(--wood-edge); }
+.wish-note { margin-top: 6px; font-size: 12px; opacity: 0.7; line-height: 1.45; text-align: right; }
 .wish-card .btn { margin-top: 10px; }
 .wish-line { display: flex; align-items: center; gap: 8px; margin-top: 8px; border-top: 1.5px dashed rgba(90, 46, 20, 0.25); padding-top: 8px; }
 .wish-line input { flex: 1; min-width: 0; height: 30px; padding: 0 2px; font-size: 17px; text-align: center; }
@@ -2040,3 +2052,22 @@ body.touch.nav-on .q-dir { display: block; margin: 0; padding: 4px 0 0; border-t
   .wish-btns .btn { margin-top: 8px; padding: 9px 0; font-size: 16px; }
   .wish-card .gb-sub, .wish-card > .btn, .wish-card > .wish-report { margin-top: 8px; }
 }
+
+/* ---------- 📣 내 무대 포스터 (v1.35) ---------- */
+.sp-card { width: min(440px, calc(100vw - 24px)); }
+.sp-img { margin: 10px auto 0; width: min(100%, calc((var(--vvh, 100vh) - 220px) * 0.8)); aspect-ratio: 4 / 5; border-radius: 14px; overflow: hidden; background: #160c2e; box-shadow: 0 6px 18px rgba(40, 10, 50, .35); }
+.sp-img canvas { display: block; width: 100%; height: 100%; }
+.sp-sub { margin-top: 10px; font-size: 14px; color: var(--brown-2); text-align: center; line-height: 1.5; }
+.sp-btns { display: flex; gap: 10px; }
+.sp-btns .btn { flex: 1; margin-top: 10px; }
+.sp-btns .btn:last-child { flex: 1.6; }
+.ar-poster { flex: none; margin-left: 6px; height: 28px; padding: 0 10px; border-radius: 999px; font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap;
+  background: var(--grain), linear-gradient(180deg, var(--wood-hi), var(--wood) 60%, var(--wood-lo)); color: var(--engrave); text-shadow: 0 1px 0 var(--engrave-hi);
+  border: 1px solid var(--wood-edge); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .85), 0 2px 0 var(--wood-edge); }
+.ar-poster:not(.done) { color: #8a3f10; }
+.ar-poster .ico { width: 15px; height: 15px; vertical-align: -3px; }
+.stage-report { position: fixed; z-index: 30; left: 50%; top: calc(env(safe-area-inset-top) + 64px); transform: translateX(-50%); height: 32px; padding: 0 12px; border-radius: 999px; font: inherit; font-size: 13px; cursor: pointer;
+  background: rgba(30, 14, 22, .55); color: #ffd9d2; border: 1px solid rgba(255, 200, 190, .35); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.stage-report .ico { width: 15px; height: 15px; vertical-align: -3px; }
+.stage-report.hidden { display: none; }
+.stage-report:disabled { opacity: .5; }

@@ -1133,7 +1133,7 @@ $('reportList').addEventListener('click', async (e) => {
 });
 
 // ---------------------------------------------------------------- 🎤 불멍 아레나 무대 신청 · 타임테이블
-const arena$ = { items: [], filter: '대기', now: Date.now(), dur: 600 };
+const arena$ = { items: [], filter: '승인', now: Date.now(), dur: 600 };
 const kstInput = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 16); // datetime-local 값 (한국 시간)
 const fromKstInput = (v) => Date.parse(`${v}:00+09:00`);
 const kstLabel = (ms) => new Date(ms).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' });
@@ -1152,15 +1152,20 @@ function renderArena() {
   const live = (e) => e.at + (e.dur || arena$.dur) * 1000 > now;
   const todo = arena$.items.filter((e) => e.status === '대기');
   const ok = arena$.items.filter((e) => e.status === '승인' && live(e)).sort((a, b) => a.at - b.at);
-  $('aTodo').textContent = todo.length; $('aOk').textContent = ok.length; $('aAll').textContent = arena$.items.length;
-  const badge = $('arenaBadge'); badge.textContent = todo.length; badge.classList.toggle('hidden', !todo.length);
-  const list = arena$.filter === '대기' ? todo.sort((a, b) => a.at - b.at) : arena$.filter === '승인' ? ok : arena$.items;
-  const tag = { 대기: '<span class="pill todo">승인 대기</span>', 승인: '<span class="pill ok">승인</span>', 거절: '<span class="pill no">거절</span>' };
-  $('arenaList').innerHTML = list.length ? list.map((e) => `<div class="gb-item arena-item" data-id="${esc(e.id)}">
+  const rep = arena$.items.filter((e) => e.reports > 0 && (live(e) || e.status === '거절')).sort((a, b) => b.at - a.at);
+  $('aTodo').textContent = todo.length; $('aOk').textContent = ok.length; $('aAll').textContent = arena$.items.length; $('aRep').textContent = rep.length;
+  $('aTodoBtn').classList.toggle('hidden', !todo.length && arena$.filter !== '대기'); // v1.35 전 「승인 대기」로 남은 신청만
+  const liveRep = rep.filter((e) => e.status === '승인').length; // 아직 무대에 있는데 신고된 곡
+  const badge = $('arenaBadge'); badge.textContent = todo.length + liveRep; badge.classList.toggle('hidden', !(todo.length + liveRep));
+  const list = arena$.filter === '대기' ? todo.sort((a, b) => a.at - b.at) : arena$.filter === '승인' ? ok : arena$.filter === '신고' ? rep : arena$.items;
+  const tag = { 대기: '<span class="pill todo">확인 중</span>', 승인: '<span class="pill ok">무대</span>', 거절: '<span class="pill no">내림</span>' };
+  const shareN = ok.filter((e) => e.shared).length;
+  const head = arena$.filter === '승인' && ok.length ? `<p class="hint" style="margin:0 0 8px">앞으로 무대 ${ok.length}개 · 📣 포스터 공유 ${shareN}개 (${Math.round((shareN / ok.length) * 100)}%)</p>` : '';
+  $('arenaList').innerHTML = list.length ? head + list.map((e) => `<div class="gb-item arena-item" data-id="${esc(e.id)}">
       <div class="arena-row">
         <img class="arena-thumb" src="https://i.ytimg.com/vi/${esc(e.vid)}/mqdefault.jpg" alt="" loading="lazy" />
         <div class="arena-main">
-          <div>${tag[e.status] || ''} <b>${esc(e.title)}</b>${e.bell ? ' <span title="신청자가 알림을 받기로 했어요 (승인 · 시작 10분 전)">🔔</span>' : ''}</div>
+          <div>${tag[e.status] || ''} ${e.admin ? '' : e.shared ? '<span class="pill ok" title="신청자가 무대 포스터를 공유하고 코인을 받았어요">📣 공유함</span>' : '<span class="pill" title="아직 포스터를 공유하지 않았어요">공유 안 함</span>'}${e.reports ? ` <span class="pill no">🚨 신고 ${e.reports}</span>` : ''} <b>${esc(e.title)}</b>${e.bell ? ' <span title="신청자가 알림을 받기로 했어요 (시작 10분 전)">🔔</span>' : ''}</div>
           <div class="hint" style="margin:2px 0">${esc(e.channel || '')} · ${fmtSec(e.dur)} · <a href="https://www.youtube.com/watch?v=${esc(e.vid)}" target="_blank" rel="noopener">유튜브에서 듣기 ↗</a></div>
           <div>🎤 <b>${esc(e.by)}</b>${e.msg ? ` — 「${esc(e.msg)}」` : ''}</div>
           <div class="hint" style="margin:2px 0">신청 ${e.created ? kstLabel(e.created) : '-'}${e.at && !live(e) ? ' · 이미 지난 시각' : ''}</div>
@@ -1168,11 +1173,11 @@ function renderArena() {
       </div>
       <div class="arena-act">
         <label>공연 시각 <input type="datetime-local" step="900" value="${e.at ? kstInput(e.at) : ''}" class="arena-at" /></label>
-        ${e.status !== '승인' ? '<button class="btn small" data-a="승인">✅ 승인</button>' : '<button class="btn small" data-a="save">💾 시각 바꾸기</button>'}
-        ${e.status !== '거절' ? '<button class="btn ghost small" data-a="거절">거절</button>' : '<button class="btn ghost small" data-a="대기">대기로</button>'}
+        ${e.status !== '승인' ? `<button class="btn small" data-a="승인">${e.status === '거절' ? '⬆ 다시 올리기' : '✅ 올리기'}</button>` : '<button class="btn small" data-a="save">💾 시각 바꾸기</button>'}
+        ${e.status !== '거절' ? '<button class="btn ghost small" data-a="거절">⬇ 내리기</button>' : ''}
         <button class="btn ghost small" data-a="del">🗑 지우기</button>
       </div>
-    </div>`).join('') : `<p class="hint">${arena$.filter === '대기' ? '승인을 기다리는 신청이 없어요.' : '아직 없어요.'}</p>`;
+    </div>`).join('') : `<p class="hint">${arena$.filter === '대기' ? '확인을 기다리는 신청이 없어요.' : arena$.filter === '신고' ? '신고된 무대가 없어요.' : '아직 없어요.'}</p>`;
 }
 $('arenaFilter').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
@@ -1251,7 +1256,7 @@ $('arenaList').addEventListener('click', async (e) => {
       const body = a === 'save' ? { at } : { status: a, ...(at ? { at } : {}) };
       const { item } = await api(`arena/${encodeURIComponent(id)}`, { method: 'PATCH', body });
       Object.assign(arena$.items.find((x) => x.id === id), item);
-      toast(a === '승인' ? `승인했어요 · ${kstLabel(item.at)} 무대` : a === 'save' ? '시각을 바꿨어요' : a === '거절' ? '거절했어요' : '대기로 돌렸어요');
+      toast(a === '승인' ? `올렸어요 · ${kstLabel(item.at)} 무대` : a === 'save' ? '시각을 바꿨어요' : a === '거절' ? '무대에서 내렸어요' : '확인 중으로 돌렸어요');
     }
     renderArena();
   } catch (err) { if (err.message !== 'unauthorized') toast(err.message.replace(/^잘못된 시각: /, '')); }

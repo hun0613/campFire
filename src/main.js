@@ -30,6 +30,7 @@ import { NoticeBoard } from './board.js';
 import { LightPool } from './lightpool.js';
 import { TentInterior, TENT_PROPS, TENT_ENTRY, collideTents, roofY } from './tent.js';
 import { Arena, kstWhen } from './arena.js';
+import { drawStagePoster } from './admin/poster.js'; // 📣 내 무대 포스터 (관리실 타임테이블 포스터와 같은 그림체)
 import { BASKET_R } from './elements/molecules/hot-air-balloon.js';
 import { createArenaCrowd } from './arenaCrowd.js';
 import { createArenaFans } from './arenaFans.js';
@@ -838,6 +839,15 @@ net.on('welcome', (m) => {
   if (!store.get('lakeHint', false) && state.zone === 'camp') { // v1.34: 넓어진 호수 · 나루터를 한 번 알려 준다
     store.set('lakeHint', true);
     setTimeout(() => UI.toast(`🛶 호수가 넓어졌어요! 동쪽 나루터에서 하랑에게 🏮 등불을 사고, 작은 배를 저어 원하는 곳에서 날려 보세요 · ${isTouch ? '☰ 메뉴의 지도' : '지도'}에서 「🏮 호수 나루터」를 누르면 길을 알려 줘요`, 7000), firstTime ? 9000 : 4200);
+  }
+  if (/[?&]stage\b/.test(location.search) && state.zone === 'camp' && !state.stageLinkSeen) { // 📣 친구의 무대 포스터 링크로 들어왔다 → 아레나 가는 길
+    state.stageLinkSeen = true;
+    setTimeout(() => {
+      const nx = arena.show || arena.next(serverNow());
+      navTo({ id: 'balloon', kind: 'place', label: '🎈 열기구 승강장', x: BALLOON.camp.x, z: BALLOON.camp.z }, 'stage_link');
+      UI.toast(nx ? `🎤 ${arena.show ? '지금' : kstWhen(nx.at)} 불멍 아레나 무대 「${nx.title}」 · 🎈 열기구 승강장에서 열기구 타고 1분이에요` : '🎤 불멍 아레나는 🎈 열기구 승강장에서 열기구 타고 1분이에요', 6500);
+    }, firstTime ? 6000 : 1600);
+    track('stage_link');
   }
   const hintN = store.get('touchHintN', 0);
   const showHint = touch && hintN < 3;
@@ -1657,7 +1667,7 @@ net.on('reported', (m) => {
 // ---------------------------------------------------------------- 🏮 소원 등불 (v1.34): 등불지기에게 받은 등불에 그림 · 글씨를 적어 호수 위 · 호숫가 어디서든 날린다
 // 차단한 캠퍼의 등불은 글씨 · 그림 없이 보인다. 「나만 보기」 등불은 서버가 쓴 사람에게만 글씨 · 그림을 보낸다
 const wishVis = (w) => (blocked.has(w.tag) ? { text: '', draw: [] } : { text: w.text || '', draw: w.draw || [] });
-const wish$ = { color: 0, ink: 0, width: 1, busy: false, strokes: [], cur: null, mode: 'buy', pending: null, fromLocal: false };
+const wish$ = { color: 0, ink: 0, width: 1, priv: false, busy: false, strokes: [], cur: null, mode: 'buy', pending: null, fromLocal: false };
 const wishPts = () => wish$.strokes.reduce((n, st) => n + (st.length - 2) / 2, 0);
 WISH.colors.forEach((c, i) => {
   const b = document.createElement('button');
@@ -1687,7 +1697,7 @@ const wcv = $('wishCanvas'), wg = wcv.getContext('2d');
 function redrawWish() { wg.clearRect(0, 0, wcv.width, wcv.height); paintDrawing(wg, wish$.strokes, 0, 0, wcv.width, wcv.height); }
 const wishXY = (e) => { const r = wcv.getBoundingClientRect(); return [Math.round(((e.clientX - r.left) / r.width) * WISH.draw.w), Math.round(((e.clientY - r.top) / r.height) * WISH.draw.h)]; };
 wcv.addEventListener('pointerdown', (e) => {
-  if (wish$.strokes.length >= WISH.draw.strokes || wishPts() >= WISH.draw.points) { wishErr('그림은 여기까지 그릴 수 있어요 ✏️'); return; }
+  if (wish$.strokes.length >= WISH.draw.strokes || wishPts() >= WISH.draw.points) { wishErr('그림은 여기까지 그릴 수 있어요'); return; }
   e.preventDefault(); try { wcv.setPointerCapture(e.pointerId); } catch {}
   const [x, y] = wishXY(e);
   wish$.cur = [wish$.ink, wish$.width, x, y, x, y];
@@ -1700,6 +1710,15 @@ wcv.addEventListener('pointermove', (e) => {
   st.push(Math.max(0, Math.min(WISH.draw.w, x)), Math.max(0, Math.min(WISH.draw.h, y))); redrawWish();
 });
 for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) wcv.addEventListener(ev, () => { wish$.cur = null; });
+// 👁 모두 / 🔒 나만: 운영 정책 (이름 없이 · 약 2분 30초 · 나만 보기면 글씨 · 그림은 나에게만) 을 한 줄로
+const WISH_NOTE = ['이름 없이 모두의 하늘에 2분 30초쯤 떠요 · 고운 말만 적어 주세요', '다른 캠퍼에게는 빈 등불로 보여요'];
+function setWishPriv(p) {
+  wish$.priv = !!p;
+  for (const b of $('wishSeg').children) { const on = +b.dataset.priv === +wish$.priv; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }
+  $('wishNote').textContent = WISH_NOTE[+wish$.priv];
+}
+$('wishSeg').onclick = (e) => { const b = e.target.closest('button[data-priv]'); if (b) setWishPriv(+b.dataset.priv); };
+setWishPriv(false);
 $('wishUndo').onclick = () => { wish$.strokes.pop(); redrawWish(); };
 $('wishClear').onclick = () => { wish$.strokes = []; redrawWish(); };
 function wishErr(t) { $('wishErr').textContent = t || ''; $('wishErr').classList.toggle('hidden', !t); }
@@ -1712,7 +1731,7 @@ function openWish(mode = 'buy') {
   wish$.mode = mode;
   wishErr('');
   $('wishTitle').textContent = mode === 'buy' ? `🏮 ${LANTERN.keeper.name}의 등불에 그리고 적기` : '🏮 등불에 그리고 적기';
-  $('wishSend').textContent = mode === 'buy' ? `🏮 🪙${LANTERN.price} 내고 받기` : '🏮 날리기';
+  $('wishSend').textContent = mode === 'buy' ? `🪙${LANTERN.price} 내고 등불 받기` : '🏮 날리기';
   $('wishModal').classList.remove('hidden');
   $('wishCount').textContent = `${$('wishText').value.length}/${WISH.max}`;
   redrawWish();
@@ -1739,7 +1758,7 @@ $('wishSend').onclick = () => {
   if (!text && !draw.length) { wishErr('등불에 글씨를 적거나 그림을 그려 주세요'); return; }
   if (wish$.busy) return;
   wish$.busy = true;
-  const content = { text, draw, color: wish$.color, priv: $('wishPriv').checked };
+  const content = { text, draw, color: wish$.color, priv: wish$.priv };
   if (wish$.mode === 'buy') { wish$.pending = content; net.send({ t: 'lantern' }); }
   else { wish$.fromLocal = false; net.send({ t: 'wish', ...content, ry: +(state.boat ? cam.yaw + Math.PI : me.ry).toFixed(2) }); }
   setTimeout(() => { wish$.busy = false; }, 1500);
@@ -2113,7 +2132,7 @@ function openArena({ view = false } = {}) {
   track(view ? 'arena_timetable' : 'arena_booth');
 }
 function closeArena() { $('arenaModal').classList.add('hidden'); $('arenaQ').blur(); }
-const STATUS_TXT = { 대기: '⏳ 승인 대기', 승인: '✅ 승인', 거절: '🙏 이번엔 어려워요' };
+const STATUS_TXT = { 대기: '⏳ 확인 중', 승인: '🎤 무대 확정', 거절: '🙏 내려간 무대' };
 function renderArenaTable() {
   const now = serverNow();
   const rows = arena.table.slice(0, 8);
@@ -2121,7 +2140,8 @@ function renderArenaTable() {
     const live = arena.show?.id === e.id && now >= e.at;
     return `<div class="ar-row${live ? ' live' : ''}"><span class="ar-at">${live ? '🎵 지금 무대' : kstWhen(e.at)}</span><span class="ar-t" data-mq>${escHtml(e.title)}</span><small>${escHtml(e.by)}</small></div>`;
   }).join('') : '<div class="ar-empty">아직 잡힌 무대가 없어요. 첫 무대를 신청해 보세요!</div>';
-  $('arenaMine').innerHTML = arena$.mine.length ? `<div class="mm-list-title">🙋 내 신청</div>${arena$.mine.map((e) => `<div class="ar-row"><span class="ar-at">${e.at ? kstWhen(e.at) : '-'}</span><span class="ar-t" data-mq>${escHtml(e.title)}</span><small>${STATUS_TXT[e.status] || e.status}</small></div>`).join('')}` : '';
+  $('arenaMine').innerHTML = arena$.mine.length ? `<div class="mm-list-title">🙋 내 신청</div>${arena$.mine.map((e, i) => `<div class="ar-row"><span class="ar-at">${e.at ? kstWhen(e.at) : '-'}</span><span class="ar-t" data-mq>${escHtml(e.title)}</span>${e.status === '승인' && e.at + 60e3 > now ? `<button type="button" class="ar-poster${e.shared ? ' done' : ''}" data-i="${i}">${e.shared ? '포스터' : `포스터 🪙${CFG.STAGE_SHARE_BONUS}`}</button>` : `<small>${STATUS_TXT[e.status] || e.status}</small>`}</div>`).join('')}` : '';
+  $('arenaMine').querySelectorAll('.ar-poster').forEach((b) => { b.onclick = () => openStagePoster(arena$.mine[+b.dataset.i], 'mine'); });
   marqueeAll($('arenaModal')); // 긴 제목은 흐르게
 }
 /** 날짜 (오늘부터 maxDays 일) · 시각 (15분 칸). 이미 잡힌 무대 · 먼저 들어온 신청 · 10분 안 칸은 고를 수 없다 */
@@ -2219,10 +2239,71 @@ net.on('arenaApplied', (m) => {
   arenaPick(null); $('arenaMsg').value = '';
   renderArenaTable();
   renderArenaWhen();
-  UI.toast(`🎤 신청했어요! ${kstWhen(m.item.at)} 「${m.item.title}」 · 운영자가 확인하면 타임테이블에 올라가요`, 5200);
+  UI.toast(`🎤 무대에 올라갔어요! ${kstWhen(m.item.at)} 「${m.item.title}」`, 4200);
   sound.gift();
   track('arena_apply');
+  openStagePoster(m.item, 'apply'); // 바로 포스터 → 공유하면 코인
 });
+
+// ---------------------------------------------------------------- 📣 내 무대 포스터 공유 (v1.35): 무대마다 처음 공유하면 코인
+const sp$ = { item: null, blob: null };
+async function openStagePoster(item, from) {
+  if (!item) return;
+  sp$.item = item; sp$.blob = null;
+  $('spSub').textContent = item.shared ? '공유 보상은 이미 받았어요 · 친구에게 또 알려도 좋아요' : `친구에게 포스터를 공유하면 🪙${CFG.STAGE_SHARE_BONUS} (무대마다 한 번)`;
+  $('spShare').lastChild.textContent = item.shared ? '공유하기' : '공유하고 받기';
+  $('stagePoster').classList.remove('hidden');
+  $('spShare').disabled = true;
+  try { await drawStagePoster($('spCanvas'), { at: item.at, title: item.title, by: item.by || me?.name || '', msg: item.msg || '', vid: item.vid || '' }); }
+  catch (e) { console.warn('[poster]', e); }
+  $('spCanvas').toBlob((b) => { if (sp$.item === item) sp$.blob = b; }, 'image/jpeg', 0.9);
+  $('spShare').disabled = false;
+  track('stage_poster', { from });
+}
+function closeStagePoster() { $('stagePoster').classList.add('hidden'); }
+$('spClose').onclick = closeStagePoster;
+closeOnBackdrop($('stagePoster'), closeStagePoster);
+$('spShare').onclick = async () => {
+  const it = sp$.item;
+  if (!it) return;
+  const url = `${location.origin}/?stage=1&utm_source=stage&utm_medium=share&utm_campaign=arena_stage`;
+  const text = `🎤 ${kstWhen(it.at)} 불멍 아레나 무대에서 「${it.title}」 틀어요! 같이 들으러 와요 🔥`;
+  const blob = sp$.blob || (await new Promise((r) => $('spCanvas').toBlob(r, 'image/jpeg', 0.9)));
+  const file = blob && new File([blob], 'bulmeong-stage.jpg', { type: 'image/jpeg' });
+  let via = '';
+  const copy = async () => { await navigator.clipboard.writeText(`${text}\n${url}`); };
+  try {
+    if (file && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], text: `${text}\n${url}` }); via = 'image'; }
+    else if (navigator.share && isTouch) { await navigator.share({ title: '불멍 아레나 무대', text, url }); via = 'link'; }
+    else {
+      if (blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'bulmeong-stage.jpg'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+      await copy(); via = 'download';
+      UI.toast('포스터를 저장하고 초대 문구를 복사했어요 · 친구에게 붙여 넣어 보내 주세요', 4600);
+    }
+  } catch (err) {
+    if (err?.name !== 'AbortError') { try { await copy(); via = 'copy'; UI.toast('초대 문구를 복사했어요 · 친구에게 붙여 넣어 보내 주세요', 4000); } catch {} }
+  }
+  if (!via) return;
+  net.send({ t: 'stageShare', id: it.id });
+  track('stage_share', { via, again: it.shared ? 1 : 0 });
+};
+net.on('stageShared', (m) => {
+  if (m.mine) { arena$.mine = m.mine; if (arenaOpen()) renderArenaTable(); }
+  if (sp$.item?.id === m.id) sp$.item.shared = true;
+  if (m.n > 0) {
+    UI.toast(`📣 공유 고마워요! 코인 +${m.n} 🪙`, 4200);
+    if (me) floatText(`+${m.n} 🪙`, me.char.root.position.clone().setY(2.55));
+    sound.gift();
+    closeStagePoster();
+  } else if (m.why === 'again') UI.toast('이 무대의 공유 보상은 이미 받았어요 · 공유는 언제든 고마워요 📣', 3600);
+});
+// 🚨 지금 무대 신고 (아레나에서 무대가 나오는 동안)
+$('stageReportBtn').onclick = () => {
+  if (!arena.show) return;
+  $('stageReportBtn').disabled = true; setTimeout(() => { $('stageReportBtn').disabled = false; }, 4000);
+  net.send({ t: 'stageReport' });
+  track('stage_report');
+};
 net.on('arenaFail', (m) => {
   arena$.busy = false; $('arenaSend').disabled = false; arenaErr(m.text);
   if (m.taken && arenaOpen()) net.send({ t: 'arenaOpen' }); // 그새 누가 잡은 칸이면 시각 목록을 새로 받아 막는다
@@ -2540,7 +2621,7 @@ function updateMusicFx(dt) {
     const now = serverNow();
     const show = arena.show && now >= arena.show.startedAt ? arena.show : null;
     const onStage = state.zone === 'arena' && state.ride == null && !!show;
-    if (state._hintStage !== onStage) { state._hintStage = onStage; $('musicHint').textContent = onStage ? '🎤 무대 전광판 가운데 ▶를 한 번 눌러 같이 들어요' : '📺 옆 TV 화면 가운데 ▶를 한 번 눌러 같이 들어요'; }
+    if (state._hintStage !== onStage) { state._hintStage = onStage; $('stageReportBtn').classList.toggle('hidden', !onStage || arena$.mine.some((e) => e.id === show?.id)); $('musicHint').textContent = onStage ? '🎤 무대 전광판 가운데 ▶를 한 번 눌러 같이 들어요' : '📺 옆 TV 화면 가운데 ▶를 한 번 눌러 같이 들어요'; }
     if (!show && (state.zone === 'arena' || state.ride != null)) { const nx = arena.next(now); if (nx?.vid) music.prepare(nx.vid); } // 🎤📱 iOS: 다음 무대 곡을 미리 올려 두고 터치 순간 잠금을 풀어 둔다
     if (onStage) music.update(dt, { id: 'arena', state: 'lit', music: show }, arena, now, camera); // 🎤 아레나 무대: 대형 전광판
     else music.update(dt, pit, pit && (pit.tent ? tentRoom : monitors.get(pit.id)), now, camera);

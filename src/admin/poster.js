@@ -201,3 +201,87 @@ export async function drawPoster(cv, { date, rows }) {
   g.textBaseline = 'top';
   return { width: W, height: H };
 }
+
+// ---------------------------------------------------------------- 📣 내 무대 포스터 (v1.35)
+// 무대를 신청한 캠퍼가 바로 공유하는 한 장: 위 노을 하늘 · 「불멍 아레나 무대」 · 공연 시각 → 가운데 영상 썸네일 → 가수 · 곡 · 신청자 · 한마디 → 아래 공연 장면 · 주소
+function loadImg(src) {
+  return new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
+}
+/** 공연 시각 「12월 13일 토요일 밤 8:15」 */
+export function stageWhen(ms) {
+  const d = kst(ms), h = d.getUTCHours();
+  const part = h < 5 ? '새벽' : h < 12 ? '아침' : h < 17 ? '낮' : h < 20 ? '저녁' : '밤';
+  return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${'일월화수목금토'[d.getUTCDay()]}요일 ${part} ${(h % 12) || 12}:${pad2(d.getUTCMinutes())}`;
+}
+/**
+ * @param {HTMLCanvasElement} cv
+ * @param {{ at: number, title: string, by: string, msg?: string, vid?: string, host?: string }} o
+ */
+export async function drawStagePoster(cv, { at, title, by, msg = '', vid = '', host = location.host }) {
+  const H = BASE_H;
+  const [, bg, th] = await Promise.all([document.fonts.load(`40px ${FONT.split(',')[0]}`).catch(() => {}), loadBg(), vid ? loadImg(`/api/thumb/${vid}`) : null]);
+  cv.width = W * SCALE; cv.height = H * SCALE;
+  const g = cv.getContext('2d');
+  g.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+  g.textBaseline = 'top'; g.textAlign = 'center';
+  // 하늘 · 별 · 밤
+  const SKY = 432;
+  let gr = g.createLinearGradient(0, 0, 0, SKY);
+  [[0, '#160c2e'], [0.3, '#2f1450'], [0.58, '#6a2269'], [0.8, '#b23f72'], [1, '#e2735c']].forEach(([o, c]) => gr.addColorStop(o, c));
+  g.fillStyle = gr; g.fillRect(0, 0, W, SKY);
+  gr = g.createRadialGradient(W / 2, SKY * 1.05, 0, W / 2, SKY * 1.05, 520);
+  gr.addColorStop(0, 'rgba(255,150,80,.85)'); gr.addColorStop(1, 'rgba(255,150,80,0)');
+  g.save(); g.scale(1, 0.55); g.fillStyle = gr; g.fillRect(0, 0, W, SKY / 0.55); g.restore();
+  let s = 11; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 170; i++) { const y = Math.pow(rnd(), 1.7) * 380, x = rnd() * W; g.globalAlpha = 0.25 + rnd() * 0.6; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, rnd() < 0.08 ? 1.6 : 0.9, 0, Math.PI * 2); g.fill(); }
+  g.globalAlpha = 1;
+  gr = g.createLinearGradient(0, SKY, 0, H);
+  [[0, '#0b0a14'], [0.45, '#101a2c'], [0.7, '#182a40'], [1, '#0f1a2a']].forEach(([o, c]) => gr.addColorStop(o, c));
+  g.fillStyle = gr; g.fillRect(0, SKY, W, H - SKY);
+  ridge(g, 314);
+  // 머리글
+  g.fillStyle = '#ff8fc8'; g.font = `20px ${FONT}`; spaced(g, 'BULMEONG ARENA · 불멍 캠핑장', W / 2, 62, 6.4);
+  g.fillStyle = '#fffaf2'; g.shadowColor = 'rgba(40,0,60,.45)'; g.shadowBlur = 30; g.shadowOffsetY = 4;
+  g.font = `88px ${FONT}`; g.fillText('내 노래가 무대에!', W / 2, 98);
+  g.shadowColor = 'transparent'; g.shadowBlur = 0; g.shadowOffsetY = 0;
+  g.fillStyle = '#ffb45e'; g.font = `34px ${FONT}`; g.fillText(fit(g, stageWhen(at), 34, W - 120), W / 2, 206);
+  g.textBaseline = 'middle'; pill(g, '🎤 불멍 아레나 대형 전광판에서 함께 들어요', 283); g.textBaseline = 'top';
+  // 아래 공연 장면
+  const CH = 420, cy = H - CH;
+  if (bg) {
+    const off = document.createElement('canvas'); off.width = W * SCALE; off.height = CH * SCALE;
+    const o = off.getContext('2d'); o.scale(SCALE, SCALE);
+    o.drawImage(bg, -40, -60, 1160, (bg.height / bg.width) * 1160);
+    o.globalCompositeOperation = 'destination-in';
+    const m = o.createLinearGradient(0, 0, 0, 260); m.addColorStop(0.5, 'rgba(0,0,0,0)'); m.addColorStop(1, '#000'); // 글씨 아래로는 공연 장면이 늦게 드러난다
+    o.fillStyle = m; o.fillRect(0, 0, W, CH);
+    g.drawImage(off, 0, cy, W, CH);
+  }
+  gr = g.createLinearGradient(0, cy, 0, H); gr.addColorStop(0.45, 'rgba(11,10,20,0)'); gr.addColorStop(1, 'rgba(11,10,20,.94)');
+  g.fillStyle = gr; g.fillRect(0, cy, W, CH);
+  // 가운데 썸네일 (전광판처럼 테두리 + 불빛)
+  const tw = 768, thh = 432, tx = (W - tw) / 2, ty = 392;
+  g.save(); g.shadowColor = 'rgba(255,143,200,.55)'; g.shadowBlur = 46;
+  roundRect(g, tx - 10, ty - 10, tw + 20, thh + 20, 26); g.fillStyle = '#2a1a4a'; g.fill(); g.restore();
+  g.save(); roundRect(g, tx, ty, tw, thh, 18); g.clip();
+  if (th) { // hqdefault 는 4:3 에 위아래 검은 띠가 있어서 16:9 가운데만 잘라 쓴다
+    const sh = Math.min(th.height, th.width * 9 / 16), sy = (th.height - sh) / 2;
+    g.drawImage(th, 0, sy, th.width, sh, tx, ty, tw, thh);
+  }
+  else { gr = g.createLinearGradient(tx, ty, tx + tw, ty + thh); gr.addColorStop(0, '#3a1f5e'); gr.addColorStop(1, '#b23f72'); g.fillStyle = gr; g.fillRect(tx, ty, tw, thh); g.fillStyle = '#fff3e4'; g.font = `120px ${FONT}`; g.textBaseline = 'middle'; g.fillText('🎵', W / 2, ty + thh / 2); g.textBaseline = 'top'; }
+  g.restore();
+  roundRect(g, tx, ty, tw, thh, 18); g.strokeStyle = 'rgba(255,243,228,.55)'; g.lineWidth = 3; g.stroke();
+  // 곡 · 신청자 · 한마디
+  const { artist, song } = parseTitle(title);
+  let y = ty + thh + 40;
+  g.fillStyle = '#fffaf2'; g.fillText(fit(g, artist, 54, W - 140, 34), W / 2, y); y += 70;
+  if (song) { g.fillStyle = 'rgba(255,243,228,.82)'; g.fillText(fit(g, song, 32, W - 160, 22), W / 2, y); y += 50; }
+  g.fillStyle = '#ffb45e'; g.fillText(fit(g, `신청 · ${by || '익명의 캠퍼'}`, 28, W - 200, 20), W / 2, y); y += 46;
+  if (msg) { g.fillStyle = 'rgba(255,243,228,.9)'; g.fillText(fit(g, `“${msg}”`, 28, W - 160, 20), W / 2, y); }
+  // 아래 안내
+  g.textBaseline = 'middle';
+  pill(g, '🔥 설치 · 가입 없이 바로 들어와요', H - 112, { bg: 'rgba(11,10,20,.5)' });
+  g.fillStyle = '#fff3e4'; g.font = `30px ${FONT}`; g.fillText(host, W / 2, H - 52);
+  g.textBaseline = 'top';
+  return { width: W, height: H };
+}
